@@ -341,6 +341,11 @@ public partial class MiniMaxH3ReferencesExtension
         {
             throw new SwarmUserErrorException($"MiniMax H3 Use Tela Engine finds MiniMax H3 checkpoints by 'h3' in the file name, and '{plan.Checkpoint}' has none. Rename the file (keep it in diffusion_models) or turn the parameter off.");
         }
+        // Tela 0.4.2 refuses the FastH3 Omni checkpoint at load: its final_layer.audio_out head is [1024, 5376], H3's is [32, 5376].
+        if (Regex.IsMatch(plan.Checkpoint, "fasth3", RegexOptions.IgnoreCase))
+        {
+            throw new TelaNativeKept($"the FastH3 Omni checkpoint {plan.Checkpoint} (its audio head differs from MiniMax H3's, so Tela cannot load it)");
+        }
         plan.Loras.Reverse(); // loader first, as ComfyUI applied them
 
         // Positive conditioning: init audio, first/last frame, then the prompt with its references.

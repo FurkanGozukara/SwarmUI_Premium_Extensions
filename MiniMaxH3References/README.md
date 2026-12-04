@@ -3,7 +3,7 @@
 Furkan Gozukara's SwarmUI integration for the official ComfyUI MiniMax H3
 `MiniMaxH3ReferenceToVideo` node.
 
-## MiniMax H3 on the Tela engine (1.26.0)
+## MiniMax H3 on the Tela engine (1.26.1)
 
 **MiniMax H3 Use Tela Engine** (bottom of Core Parameters, off by default) renders the generation on
 [Tela](https://github.com/sfumato-ai/tela), a C++/CUDA engine for MiniMax H3, instead of ComfyUI's PyTorch path. Your
@@ -34,7 +34,7 @@ Not available on Tela, with a message asking to turn one of them off: Genjutsu, 
 Sync (with Init Audio Match Duration Tela renders the whole audio in one generation and windows it by itself when the GPU
 needs it), Video Face Inpainting, Init Audio together with `@audio` references, more than one reference video, GGUF
 models. When a generation contains anything else Tela cannot reproduce (Init Image Creativity above 0, a
-refiner, Extend Video, Video Context Length, prompt regions, a variation seed, the KJNodes empty image), it runs on
+refiner, Extend Video, Video Context Length, prompt regions, a variation seed, the KJNodes empty image, a FastH3 Omni checkpoint), it runs on
 ComfyUI as if the switch were off, and the reason is written to the log and to the image metadata
 (`minimax_h3_engine`). After a Tela render the same key lists the engine, model, schedule and LoRAs used.
 
