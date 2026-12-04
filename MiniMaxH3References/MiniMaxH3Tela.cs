@@ -740,7 +740,10 @@ public partial class MiniMaxH3ReferencesExtension
             ["cfg"] = cfg,
             ["audio_mode"] = plan.ForcedAudio is not null ? "forced" : "generate",
             ["after_render"] = g.UserInput.Get(TelaAfterRender, TelaAfterRenderValues[0]),
-            ["decode_frames"] = !plan.Image
+            ["decode_frames"] = !plan.Image,
+            // SwarmMiniMaxH3AddKeyframes stretches the first and the last frame to the canvas (Video End Image arrives at its
+            // own size); the node otherwise fits them like ComfyUI's MiniMaxH3ImageToVideo (last frame cover-cropped)
+            ["keyframe_fit"] = "swarmui"
             // quant, lora_mode, vram_budget (VRAM measured after ComfyUI unloads its models) and the window options keep the
             // node's defaults, so a renamed choice there never fails ComfyUI's input check
         };

@@ -3,7 +3,7 @@
 Furkan Gozukara's SwarmUI integration for the official ComfyUI MiniMax H3
 `MiniMaxH3ReferenceToVideo` node.
 
-## MiniMax H3 on the Tela engine (1.26.1)
+## MiniMax H3 on the Tela engine (1.26.2)
 
 **MiniMax H3 Use Tela Engine** (bottom of Core Parameters, off by default) renders the generation on
 [Tela](https://github.com/sfumato-ai/tela), a C++/CUDA engine for MiniMax H3, instead of ComfyUI's PyTorch path. Your
