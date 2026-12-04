@@ -3,6 +3,47 @@
 Furkan Gozukara's SwarmUI integration for the official ComfyUI MiniMax H3
 `MiniMaxH3ReferenceToVideo` node.
 
+## MiniMax H3 on the Tela engine (1.26.0)
+
+**MiniMax H3 Use Tela Engine** (bottom of Core Parameters, off by default) renders the generation on
+[Tela](https://github.com/sfumato-ai/tela), a C++/CUDA engine for MiniMax H3, instead of ComfyUI's PyTorch path. Your
+prompt, references, init image, init audio, seed, size, length, steps, scheduler, shifts, CFG and LoRAs are taken from
+the generation exactly as SwarmUI built it; only the rendering moves. ComfyUI then loads none of its MiniMax H3 models:
+Tela keeps one warm server on the GPU, so the next generation with the same model, LoRAs and schedule starts at once.
+
+- **MiniMax H3 Tela Spark** (on by default): Tela's sparse attention. In our tests on an RTX A6000 at 832 x 1248 and 4
+  steps it rendered 20 s per second of video against 32 s dense and 44 s on the ComfyUI path, with the same identity and
+  lip sync. Off renders every attention block (dense).
+- **MiniMax H3 Tela After Render** (advanced): keep warm (default; the server keeps about 21 GB of VRAM until ComfyUI's
+  models are unloaded), free VRAM (reloads in under a second) or stop server.
+
+Works with text to video, Image To Video (Init Image as the first frame, Video End Image as the last), MiniMax H3
+References (up to nine images at the same reference sizes as the ComfyUI path, one video with its soundtrack, and audio
+files, in the same `<Picture N>` / `<Video 1>` / `<Audio N>` order), Init Audio lip sync (Match Duration on or off) and
+the core's Video Audio Input, Audio Only (the audio is taken from Tela's video file), and MiniMax H3 Image models (one
+still, with the MiniMax H3 Image enhancer, Auto size and prompt images). The mouth pass, frame interpolation and saving
+run on Tela's frames as usual.
+
+The schedule follows your Steps and Scheduler: simple, normal, sgm_uniform, beta and pika_h3_flex give Tela exactly the
+sigmas ComfyUI would use (checked against ComfyUI's own numbers). Euler and LCM run as themselves; other samplers
+(res_multistep, for example) run as Euler. Another scheduler, and MiniMax H3 Image's distilled schedule, use Tela's own
+schedule. MiniMax H3 Optimizations, Low VRAM and the Video Decoder choice do not apply: Tela has its own attention, VRAM
+budget and decoder.
+
+Not available on Tela, with a message asking to turn one of them off: Genjutsu, RefMods and the RefMod Builder, Long Lip
+Sync (with Init Audio Match Duration Tela renders the whole audio in one generation and windows it by itself when the GPU
+needs it), Video Face Inpainting, Init Audio together with `@audio` references, more than one reference video, GGUF
+models. When a generation contains anything else Tela cannot reproduce (Init Image Creativity above 0, a
+refiner, Extend Video, Video Context Length, prompt regions, a variation seed, the KJNodes empty image), it runs on
+ComfyUI as if the switch were off, and the reason is written to the log and to the image metadata
+(`minimax_h3_engine`). After a Tela render the same key lists the engine, model, schedule and LoRAs used.
+
+Needs the updated SECoursesAudioTools nodes on the ComfyUI backend (`SECoursesTelaH3`; run
+`Windows_Install_or_Update_SwarmUI.bat`), an NVIDIA RTX 30, 40 or 50 series or RTX A / PRO GPU, and two files of the
+MiniMax H3 bundle of the model downloader that the ComfyUI path does not use:
+`text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors` and `VAE/MiniMaxH3/minimax_h3_video_vae_fp16.safetensors`.
+Tela installs itself on first use (about 600 MB, once) into ComfyUI's `models/tela` folder.
+
 ## MiniMax H3 Image left to its own extension (1.25.1)
 
 The token meter and the H3-only controls now follow the MiniMax H3 video model class (`minimax-h3`) exactly. SwarmUI's

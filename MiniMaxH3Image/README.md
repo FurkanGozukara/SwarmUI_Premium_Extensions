@@ -62,6 +62,13 @@ Use **Add prompt**, import multiple `.txt` files, or import a folder. Each text 
 and attached images. **Stop after current** stops submission of further prompts. The ordinary Generate button still
 generates only the main prompt.
 
+## Tela engine
+
+**MiniMax H3 Use Tela Engine** in Core Parameters (from the MiniMax H3 References extension) also renders MiniMax H3
+Image models: the enhanced prompt, the Auto size and the prompt images go to the Tela C++/CUDA engine, which renders the
+still with its own MiniMax H3 Image schedule while ComfyUI loads no MiniMax H3 model. See that extension's README for
+Spark and the requirements. The KJNodes empty image and img2img (Init Image) keep the ComfyUI path.
+
 ## Models
 
 Every file is in the downloader's MiniMax-H3 Core Bundle: `minimax_h3_image_pruned_int8_convrot`, the shared

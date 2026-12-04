@@ -1826,7 +1826,21 @@ function minimaxH3MouthPassFeature() {
     return [add, remove];
 }
 
+/** The Tela engine switch renders MiniMax H3 base models, MiniMax H3 Image models and the MiniMax H3 Image To Video model. */
+function minimaxH3TelaFeature() {
+    let flag = 'secourses_h3_tela';
+    let [add, remove] = minimaxH3NodeGatedFeature(flag);
+    if (remove.includes(flag)) {
+        let compat = typeof currentModelHelper != 'undefined' ? currentModelHelper.curCompatClass : null;
+        if (compat === 'minimax-h3-image' || minimaxH3VideoModelSelected()) {
+            return [[flag], []];
+        }
+    }
+    return [add, remove];
+}
+
 if (typeof featureSetChangers != 'undefined') {
+    featureSetChangers.push(() => minimaxH3TelaFeature());
     featureSetChangers.push(() => minimaxH3NodeGatedFeature('minimax_h3_speed'));
     featureSetChangers.push(() => minimaxH3NodeGatedFeature('minimax_h3_low_vram'));
     featureSetChangers.push(() => minimaxH3NodeGatedFeature('minimax_h3_face_inpaint'));

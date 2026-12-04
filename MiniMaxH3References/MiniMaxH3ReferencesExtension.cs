@@ -100,9 +100,9 @@ public partial class MiniMaxH3ReferencesExtension : Extension
     public override void PopulateMetadata()
     {
         ExtensionAuthor = "Furkan Gozukara";
-        Description = "Adds a prompt media uploader for every model (image / video / audio attachment cards with a waveform audio player, video previews, an exact-window trim uploader, trimming of attached cards in place, drag-to-reorder, paste and drop, the inputs browser, and LTX 2.5 Audio To Video source-audio hints), the complete MiniMax H3 reference workflow, a unified prompt uploader for up to nine images, three videos, and three audio files (with colored @image1 / @video1 / @audio1 prompt tokens and autocomplete), a single-reference trim uploader with an exact start/end window, explicit video/audio sampling shift overrides, audio-only generation on a 32x32 video canvas, native SOL attention, FirstBlockCache and audio-driven latent continuation, an exact-math low VRAM mode, and an optional Video Face Inpainting pass (YOLO face tracking of one or several ranked faces, H3 img2img face regeneration with locked audio, geometry-locked and hallucination-guarded stitching), each with a one-click parameter, MiniMax H3 Genjutsu (replace the person in a video with the character of an image: SAM 3.1 inverted motion guide, automatic Genjutsu prompt with a local Qwen3-VL describer, the clip's own length, aspect and soundtrack), plus an Init Audio group: an optional soundtrack the generated video follows exactly (lipsync, timing) for text-only, reference, and image-to-video MiniMax H3 generation, and a live token meter beside the prompt (estimated packed-sequence tokens vs the model's documented budget, updated as resolution, duration, references, init image / audio change).";
+        Description = "Adds a prompt media uploader for every model (image / video / audio attachment cards with a waveform audio player, video previews, an exact-window trim uploader, trimming of attached cards in place, drag-to-reorder, paste and drop, the inputs browser, and LTX 2.5 Audio To Video source-audio hints), the complete MiniMax H3 reference workflow, a unified prompt uploader for up to nine images, three videos, and three audio files (with colored @image1 / @video1 / @audio1 prompt tokens and autocomplete), a single-reference trim uploader with an exact start/end window, explicit video/audio sampling shift overrides, audio-only generation on a 32x32 video canvas, native SOL attention, FirstBlockCache and audio-driven latent continuation, an exact-math low VRAM mode, and an optional Video Face Inpainting pass (YOLO face tracking of one or several ranked faces, H3 img2img face regeneration with locked audio, geometry-locked and hallucination-guarded stitching), each with a one-click parameter, MiniMax H3 Genjutsu (replace the person in a video with the character of an image: SAM 3.1 inverted motion guide, automatic Genjutsu prompt with a local Qwen3-VL describer, the clip's own length, aspect and soundtrack), plus an Init Audio group: an optional soundtrack the generated video follows exactly (lipsync, timing) for text-only, reference, and image-to-video MiniMax H3 generation, and a live token meter beside the prompt (estimated packed-sequence tokens vs the model's documented budget, updated as resolution, duration, references, init image / audio change), plus an optional Tela engine switch that renders MiniMax H3 and MiniMax H3 Image generations on the Tela C++/CUDA engine (dense or Spark sparse attention) from the same prompt, references, init image, init audio, schedule and LoRAs.";
         License = "MIT";
-        Version = "1.25.1";
+        Version = "1.26.0";
         ReadmeURL = "https://github.com/FurkanGozukara/SwarmUI_Premium_Extensions";
     }
 
@@ -141,6 +141,7 @@ public partial class MiniMaxH3ReferencesExtension : Extension
         RegisterInitAudioParameters();
         RegisterRefModParameters();
         RegisterGenjutsuParameters();
+        RegisterTelaParameters();
         T2IParamInput.SpecialParameterHandlers.Add(PreferInstalledTextEncoder);
         // Audio-only H3 intentionally uses a 32px disposable video stream and
         // supports the native H3 frame range beyond SwarmUI's generic video cap.
@@ -148,6 +149,8 @@ public partial class MiniMaxH3ReferencesExtension : Extension
         // that switch before the dependent parameters.
         T2IAPI.AlwaysTopKeys.Add(AudioOnly.Type.ID);
         T2IParamTypes.FakeTypeProviders.Add(AudioOnlyParamType);
+        // MiniMax H3 Use Tela Engine: refuse what Tela cannot render before the reference graph is built
+        WorkflowGenerator.AddStep(CheckTelaRequest, -7.95);
         WorkflowGenerator.AddStep(ApplyReferences, -7.9);
         // Run once after the base model load and again after optional video/extend model loads.
         // The second pass is a no-op for nodes already carrying the requested values.
@@ -169,6 +172,8 @@ public partial class MiniMaxH3ReferencesExtension : Extension
         // after the video decode (1), before segmentation/save (5, 10): refine faces on the decoded frames
         WorkflowGenerator.AddStep(ApplyGenjutsuMaskedComposite, 4.4);
         WorkflowGenerator.AddStep(ApplyVideoFaceInpaint, 4.5);
+        // Tela engine for Audio Only, right before its FLAC save ends the workflow (9.9)
+        WorkflowGenerator.AddStep(ApplyTelaEngineAudioOnly, 9.85);
         WorkflowGenerator.AddStep(SaveAudioOnlyLossless, 9.9);
         // after both the base (10) and Image To Video (11) saves: put the user's own audio on the file
         WorkflowGenerator.AddStep(UseInitAudioAsOutputSoundtrack, 11.5);
@@ -183,6 +188,8 @@ public partial class MiniMaxH3ReferencesExtension : Extension
         WorkflowGenerator.AddStep(ApplySamplingShiftOverrides, 99);
         WorkflowGenerator.AddStep(ReplaceLegacyBatchImages, 199);
         WorkflowGenerator.AddStep(FinalizeLongLipSync, 200);
+        // after the core's final save (100) and cleanup (200): move the finished graph's MiniMax H3 sampler onto the Tela engine
+        WorkflowGenerator.AddStep(ApplyTelaEngineFinal, 200.5);
         WorkflowGenerator.AddStep(ApplyRefMods, 201);
         WorkflowGenerator.AddStep(UseStereoReferenceEncoder, 202);
         WorkflowGenerator.AddStep(ApplyVideoDecoder, 203);
