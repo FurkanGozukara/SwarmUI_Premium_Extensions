@@ -3,6 +3,13 @@
 Furkan Gozukara's SwarmUI integration for the official ComfyUI MiniMax H3
 `MiniMaxH3ReferenceToVideo` node.
 
+## Tela 0.4.7 (1.26.3)
+
+The Tela engine is now 0.4.7 (updated SECoursesAudioTools nodes): no visible tile seams in the decoded video, Windows
+host-memory fixes and faster loading on Linux. The 5.2 GB `minimax_h3_video_vae_fp16` file is no longer needed: Tela
+encodes with the `minimax_h3_video_vae_int8_convrot` file the ComfyUI path already uses (the FP16 file is still used when
+it is there).
+
 ## MiniMax H3 on the Tela engine (1.26.2)
 
 **MiniMax H3 Use Tela Engine** (bottom of Core Parameters, off by default) renders the generation on
@@ -39,9 +46,10 @@ ComfyUI as if the switch were off, and the reason is written to the log and to t
 (`minimax_h3_engine`). After a Tela render the same key lists the engine, model, schedule and LoRAs used.
 
 Needs the updated SECoursesAudioTools nodes on the ComfyUI backend (`SECoursesTelaH3`; run
-`Windows_Install_or_Update_SwarmUI.bat`), an NVIDIA RTX 30, 40 or 50 series or RTX A / PRO GPU, and two files of the
+`Windows_Install_or_Update_SwarmUI.bat`), an NVIDIA RTX 30, 40 or 50 series or RTX A / PRO GPU, and one file of the
 MiniMax H3 bundle of the model downloader that the ComfyUI path does not use:
-`text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors` and `VAE/MiniMaxH3/minimax_h3_video_vae_fp16.safetensors`.
+`text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors` (since 1.26.3 the video VAE is the
+`VAE/MiniMaxH3/minimax_h3_video_vae_int8_convrot.safetensors` the ComfyUI path uses).
 Tela installs itself on first use (about 600 MB, once) into ComfyUI's `models/tela` folder.
 
 ## MiniMax H3 Image left to its own extension (1.25.1)

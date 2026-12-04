@@ -42,7 +42,7 @@ public partial class MiniMaxH3ReferencesExtension
         TelaEnabled = T2IParamTypes.Register<bool>(new("MiniMax H3 Use Tela Engine",
             "Render this MiniMax H3 generation on the Tela C++/CUDA engine instead of ComfyUI's PyTorch path. ComfyUI then loads no MiniMax H3 model: Tela keeps its own server warm on the GPU, so the next generation with the same model, LoRAs and schedule starts at once.\n"
             + "Works with text to video, Image To Video (the init image is the first frame, an end image the last frame), MiniMax H3 References (images, one video and audio files), Init Audio lip sync, Audio Only and MiniMax H3 Image. The mouth pass, frame interpolation and saving run on Tela's frames as usual.\n"
-            + "Needs the Qwen3-VL INT8 ConvRot text encoder (qwen3vl_32b_minimax_h3_int8_convrot) and the H3 video VAE FP16 (minimax_h3_video_vae_fp16) from the MiniMax H3 bundle of the model downloader. Tela installs itself on first use (about 600 MB, once).\n"
+            + "Needs the Qwen3-VL INT8 ConvRot text encoder (qwen3vl_32b_minimax_h3_int8_convrot) from the MiniMax H3 bundle of the model downloader; the video VAE is the INT8 ConvRot one the ComfyUI path uses (the FP16 video VAE is optional). Tela installs itself on first use (about 600 MB, once).\n"
             + "Off (default) keeps the normal ComfyUI path.",
             "false", IgnoreIf: "false", FeatureFlag: TelaFeatureId, Group: T2IParamTypes.GroupCore, OrderPriority: 20.3, ChangeWeight: 2));
         TelaSpark = T2IParamTypes.Register<bool>(new("MiniMax H3 Tela Spark",
