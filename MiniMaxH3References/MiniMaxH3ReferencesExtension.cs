@@ -102,8 +102,28 @@ public partial class MiniMaxH3ReferencesExtension : Extension
         ExtensionAuthor = "Furkan Gozukara";
         Description = "Adds a prompt media uploader for every model (image / video / audio attachment cards with a waveform audio player, video previews, an exact-window trim uploader, trimming of attached cards in place, drag-to-reorder, paste and drop, the inputs browser, and LTX 2.5 Audio To Video source-audio hints), the complete MiniMax H3 reference workflow, a unified prompt uploader for up to nine images, three videos, and three audio files (with colored @image1 / @video1 / @audio1 prompt tokens and autocomplete), a single-reference trim uploader with an exact start/end window, explicit video/audio sampling shift overrides, audio-only generation on a 32x32 video canvas, native SOL attention, FirstBlockCache and audio-driven latent continuation, an exact-math low VRAM mode, and an optional Video Face Inpainting pass (YOLO face tracking of one or several ranked faces, H3 img2img face regeneration with locked audio, geometry-locked and hallucination-guarded stitching), each with a one-click parameter, MiniMax H3 Genjutsu (replace the person in a video with the character of an image: SAM 3.1 inverted motion guide, automatic Genjutsu prompt with a local Qwen3-VL describer, the clip's own length, aspect and soundtrack), plus an Init Audio group: an optional soundtrack the generated video follows exactly (lipsync, timing) for text-only, reference, and image-to-video MiniMax H3 generation, and a live token meter beside the prompt (estimated packed-sequence tokens vs the model's documented budget, updated as resolution, duration, references, init image / audio change), plus an optional Tela engine switch that renders MiniMax H3 and MiniMax H3 Image generations on the Tela C++/CUDA engine (dense or Spark sparse attention) from the same prompt, references, init image, init audio, schedule and LoRAs.";
         License = "MIT";
-        Version = "1.26.3";
+        Version = "1.26.4";
         ReadmeURL = "https://github.com/FurkanGozukara/SwarmUI_Premium_Extensions";
+    }
+
+    /// <summary>Text encoders are read from both Models/text_encoders and Models/clip, as the SECourses ComfyUI extra_model_paths.yaml
+    /// maps them. SwarmUI lists text encoders, and forwards them to its ComfyUI backend, only from the folders of its SDClipFolder
+    /// setting. Its default became "text_encoders;clip" in late November 2025, but SwarmUI never updates a saved setting, so older
+    /// installs keep "clip" and never see Models/text_encoders (where the model downloader put text encoders before v182): the
+    /// Tela engine then missed qwen3vl_32b_minimax_h3_int8_convrot. The missing folder is appended after the user's own (the first
+    /// one, where SwarmUI saves its downloads, stays first) and saved, so the model downloader reads the same list.</summary>
+    public override void OnPreInit()
+    {
+        string setting = Program.ServerSettings.Paths.SDClipFolder;
+        List<string> folders = [.. setting.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];
+        string[] missing = [.. new[] { "text_encoders", "clip" }.Where(f => !folders.Contains(f, StringComparer.OrdinalIgnoreCase))];
+        if (missing.Length == 0)
+        {
+            return;
+        }
+        Program.ServerSettings.Paths.SDClipFolder = string.Join(';', folders.Concat(missing));
+        Program.SaveSettingsFile();
+        Logs.Info($"MiniMax H3 References: text encoder folders (SDClipFolder) '{setting}' -> '{Program.ServerSettings.Paths.SDClipFolder}', so SwarmUI and its ComfyUI backend also read {string.Join(" and ", missing)}.");
     }
 
     public override void OnInit()

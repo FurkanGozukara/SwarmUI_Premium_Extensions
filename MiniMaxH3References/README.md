@@ -3,6 +3,16 @@
 Furkan Gozukara's SwarmUI integration for the official ComfyUI MiniMax H3
 `MiniMaxH3ReferenceToVideo` node.
 
+## Text encoders in text_encoders and clip (1.26.4)
+
+SwarmUI reads text encoders only from the folders of its `SDClipFolder` setting (Server Configuration, Paths). Installs
+made before late November 2025 keep `clip` there, because SwarmUI never changes a saved setting, so a text encoder in
+`Models/text_encoders` (where the model downloader put them before v182) was invisible to SwarmUI and to its ComfyUI
+backend: the Tela engine reported `qwen3vl_32b_minimax_h3_int8_convrot.safetensors` as missing although it was
+downloaded. At startup the extension now adds the missing one of `text_encoders` and `clip` after your own folders (SwarmUI
+still saves its downloads in your first folder) and saves the setting, the same two folders the SECourses ComfyUI
+`extra_model_paths.yaml` maps.
+
 ## Tela 0.4.7 (1.26.3)
 
 The Tela engine is now 0.4.7 (updated SECoursesAudioTools nodes): no visible tile seams in the decoded video, Windows
