@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+    <PropertyGroup>
+        <AssemblyName>SwarmExtensionViduS3Avatar</AssemblyName>
+    </PropertyGroup>
+    <Import Project="../../SwarmUI.extension.props" />
+</Project>
