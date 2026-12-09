@@ -122,31 +122,36 @@ class MegapixelResolutionUI {
 
         // Reuse Parameters writes every stored value back with change events, Width and Height after Megapixels. Those
         // writes are not manual size edits: an image made with Megapixels gets Megapixels back, switched on, with the
-        // size it was made at.
+        // size it was made at. SwarmUI builds the parameter inputs again after the first build (user settings, param
+        // edits), so the wrapper, installed once, calls the reuse of the newest build: an older build's inputs are gone.
+        this.reuse = (reuseParameters) => {
+            let stored = null;
+            try {
+                stored = JSON.parse(interpretMetadata(currentMetadataVal)).sui_image_params?.megapixels;
+            }
+            catch (e) {
+                stored = null;
+            }
+            reusing = true;
+            try {
+                return reuseParameters();
+            }
+            finally {
+                reusing = false;
+                if (stored !== undefined && stored !== null && stored !== '') {
+                    if (!megapixelsToggle.checked) {
+                        megapixelsToggle.checked = true;
+                        doToggleEnable(megapixels.id);
+                    }
+                    apply(true);
+                }
+            }
+        };
         if (typeof copy_current_image_params == 'function' && !copy_current_image_params.megapixelResolutionAware) {
             let reuseParameters = copy_current_image_params;
+            let ui = this;
             let reuseWithMegapixels = function (...args) {
-                let stored = null;
-                try {
-                    stored = JSON.parse(interpretMetadata(currentMetadataVal)).sui_image_params?.megapixels;
-                }
-                catch (e) {
-                    stored = null;
-                }
-                reusing = true;
-                try {
-                    return reuseParameters.apply(this, args);
-                }
-                finally {
-                    reusing = false;
-                    if (stored !== undefined && stored !== null && stored !== '') {
-                        if (!megapixelsToggle.checked) {
-                            megapixelsToggle.checked = true;
-                            doToggleEnable(megapixels.id);
-                        }
-                        apply(true);
-                    }
-                }
+                return ui.reuse(() => reuseParameters.apply(this, args));
             };
             reuseWithMegapixels.megapixelResolutionAware = true;
             window.copy_current_image_params = reuseWithMegapixels;
