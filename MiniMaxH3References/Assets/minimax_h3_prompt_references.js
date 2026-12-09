@@ -214,7 +214,7 @@ class PromptTokenMeter {
         this.bar.style.width = `${Math.max(0, Math.min(100, ratio * 100))}%`;
         let format = globalThis.SECoursesMiniMaxH3Tokens?.formatTokens ?? (n => `${n}`);
         this.text.textContent = `Tokens ${est.approximate ? '~' : '≈'}${format(est.total)} / ${format(est.budget)} (${Math.round(ratio * 100)}%)`;
-        this.detail.textContent = `${est.width}×${est.height} · ${est.frames}f · ${est.seconds.toFixed(1)}s${label ? ` · ${label}` : ''}`;
+        this.detail.textContent = est.detail ?? `${est.width}×${est.height} · ${est.frames}f · ${est.seconds.toFixed(1)}s${label ? ` · ${label}` : ''}`;
         this.root.title = [`Estimated packed sequence: ${est.total.toLocaleString()} tokens`, ...(lines || [])].join('\n');
     }
 }
