@@ -1,11 +1,12 @@
 # Ideogram 4.6
 
-Ideogram 4.6 dev in SwarmUI, the way ComfyUI's official Ideogram 4.6 workflow runs it, until SwarmUI supports 4.6 itself.
-SwarmUI already loads Ideogram 4.6 checkpoints as Ideogram 4 (text encoder, Flux.2 VAE, LoRAs, Megapixels, `<bbox>`
-regions); this extension adds what 4.6 needs on top: the official magic prompt, prompt images as reference latents
-(image editing), the 4.6 sigma schedule, the snapback and prompt batches. It uses the SECoursesAudioTools Ideogram 4.6
-nodes on the ComfyUI backend (`SEIdeogram46SwarmInputs`, `SEIdeogram46Prompt`, `SEIdeogram46Encode`,
-`SEIdeogram46Snapback`, the same nodes as the SECourses ComfyUI preset) and ComfyUI's native `Ideogram4Scheduler`.
+Ideogram 4.6 dev in SwarmUI, the way ComfyUI's official Ideogram 4.6 workflow runs it. SwarmUI loads Ideogram 4.6
+checkpoints as Ideogram 4 (text encoder, Flux.2 VAE, LoRAs, Megapixels, `<bbox>` regions) and has supported 4.6 natively
+since December 10, 2026: the 4.6 sigma schedule, prompt images as reference latents and Ideogram's snapback. This
+extension adds what the native path does not have: the official magic prompt, edits returned at image 1's shape and
+size, the 20,480-token reference budget, adjustable snapback, prompt batches and the INT8 text encoder default. It uses
+the SECoursesAudioTools Ideogram 4.6 nodes on the ComfyUI backend (`SEIdeogram46SwarmInputs`, `SEIdeogram46Prompt`,
+`SEIdeogram46Encode`, `SEIdeogram46Snapback`, the same nodes as the SECourses ComfyUI preset).
 
 Install/update using the SwarmUI installer (`Windows_Install_or_Update_SwarmUI.bat`), then restart SwarmUI. The ComfyUI
 backend needs SECoursesAudioTools with `ideogram46_nodes.py` and a ComfyUI with native Ideogram 4.6 (`Ideogram4Scheduler`
@@ -57,19 +58,23 @@ against the 20,480-token budget and the result size.
 - `(word:1.2)` weights are removed: Qwen3-VL would read them as text.
 - `<bbox[x1,y1,x2,y2]:description>` (SwarmUI's region tool, "JSON Bounding Box Elements") becomes an Ideogram element.
 
-## 4.6 sigmas and native support
+## Native Ideogram 4.6 in SwarmUI
 
-SwarmUI's sampler computes Ideogram 4.0 sigmas for every Ideogram 4 model. For Ideogram 4.6 models with the scheduler
-**Ideogram 4 Default** the extension replaces the main sampler node in place by ComfyUI's `Ideogram4Scheduler(steps,
-width, height, mu 1.25, std 2.25, alpha 0.25)` + `KSamplerSelect` + `BasicGuider` (CFG 1; `CFGGuider` with the
-negative prompt above CFG 1) + `RandomNoise` + `SamplerCustomAdvanced`, like the official graph. This applies to every
-Ideogram 4.6 generation, also with the switch off. SwarmUI-only sampler features (variation seed, live step previews)
-do not apply while it is replaced; a refiner stage keeps SwarmUI's sampler.
+Since December 10, 2026 (SwarmUI commit 87076abb) SwarmUI runs Ideogram 4.6 natively: with the scheduler **Ideogram 4
+Default** its own sampler uses the 4.6 sigma schedule (mu 1.25, std 2.25, alpha 0.25), prompt images become reference
+latents, and Ideogram's snapback runs on edits. The SwarmUI installer updates SwarmUI to it.
 
-**When SwarmUI supports Ideogram 4.6 natively** (upstream PR 1615 adds the 4.6 sigmas to
-`src/BuiltinExtensions/ComfyUIBackend/ExtraNodes/SwarmComfyCommon/SwarmKSampler.py`), the extension sees `Ideogram46`
-in that file at startup and stops replacing the sampler: SwarmUI's own sampler then runs with the extension's
-conditioning, references and snapback. Nothing to change on your side; update SwarmUI and restart.
+- **Ideogram 4.6 Advanced on** (the presets): the extension writes the prompt (magic prompt), encodes the reference
+  images and runs the snapback, and SwarmUI's native reference latents and snapback are skipped, so nothing runs twice.
+  SwarmUI's own sampler does the sampling, so variation seed and live step previews work.
+- **Ideogram 4.6 Advanced off**: SwarmUI's native path runs alone, with no magic prompt, and edits come back at Width x
+  Height instead of the photo's size.
+
+On a SwarmUI older than that commit the extension supplies the 4.6 sigmas itself: it replaces the main sampler node in
+place by ComfyUI's `Ideogram4Scheduler(steps, width, height, mu 1.25, std 2.25, alpha 0.25)` + `KSamplerSelect` +
+`BasicGuider` (CFG 1; `CFGGuider` with the negative prompt above CFG 1) + `RandomNoise` + `SamplerCustomAdvanced`, like
+the official graph, for every Ideogram 4.6 generation (variation seed and live step previews do not apply there). It
+checks SwarmUI's sampler at startup, so updating SwarmUI and restarting switches to the native sampler.
 
 ## Text encoder
 
@@ -108,3 +113,14 @@ nodes, one RTX A6000 48 GB, `Ideogram_4.6_Dev_INT8_ConvRot` with `qwen3vl_8b_int
 - A LoRA in SwarmUI's LoRA list still applies to the 4.6 model (same caption, changed image).
 - Ideogram 4.0 and FLUX 3 Klein: the group and the token meter estimate are hidden, and for the six Ideogram 4 and
   FLUX 3 Klein Advanced presets the generated ComfyUI graph is identical with every Ideogram 4.6 option left on.
+
+December 10, 2026: SwarmUI 0.9.8.4 at 87076abb (native Ideogram 4.6), updated with the SwarmUI installer, the same
+extension and models, one RTX A6000 48 GB, both Ideogram 46 presets applied from the Presets tab in the browser:
+
+- With Ideogram 4.6 Advanced on, the generated graph has SwarmUI's own sampler (scheduler Ideogram 4 Default, the same
+  sigmas as `Ideogram4Scheduler` with 1.25 / 2.25 / 0.25) and only the extension's prompt, references and snapback: no
+  native `ReferenceLatent` or `Ideogram46Snapback`. With it off, only SwarmUI's native path.
+- Text to image at 2048 x 2048: the headline and the second line spelled correctly.
+- Edit with Add Image (token meter 16.3k / 20.5k): the result is 4438 x 6588, the photo's own size; only the jacket
+  changed (75% of the pixels are identical to the photo).
+- Reuse Parameters on the text to image result, then Generate: 2048 x 2048, the same image pixel for pixel.
