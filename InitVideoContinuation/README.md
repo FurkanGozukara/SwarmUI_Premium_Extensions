@@ -41,6 +41,17 @@ silent source segment. Visual duration is measured from the video stream rather
 than the overall container, preventing audio encoder padding from adding a held
 boundary frame.
 
+## Continue Audio (1.4.0)
+
+**Continue Audio** (under Continue From Last Video Frames, off by default) also continues the source video's sound with 5,
+22, 39 or 56 context frames and a MiniMax H3 Video Model. The bundled `SwarmInitVideoContextOnGrid` node takes the context
+frames on MiniMax H3's 24 FPS time grid (a 25, 30 or 60 FPS source keeps its real speed; for each grid time the nearest
+earlier source frame) and cuts the soundtrack of that same window. `MiniMaxH3AddGuide` then anchors both: the frames with
+the video VAE and the sound with the audio VAE, so voices, music and ambience carry on across the join. A source without
+sound gives the frames only. Init Audio sets the whole soundtrack, so Continue Audio is ignored with it. The option needs
+the source as a loaded video file and the updated bundled node (restart the backend after updating); otherwise the
+extension continues with the frames only and says so in the log.
+
 ## Video compatibility
 
 The file chooser supports MP4, WebM, MOV, M4V, MKV, AVI, MPEG/MPG, TS/M2TS/MTS,

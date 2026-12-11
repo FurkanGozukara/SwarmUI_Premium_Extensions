@@ -1,0 +1,229 @@
+[
+ {
+  "name": "one speaker, defaults (text-only fields)",
+  "args": {},
+  "expected": {
+   "prompt": "integrated_multimodal_description: [Shot 1] A dialogue scene with clean, natural production audio focused on the spoken line. The camera holds a steady medium shot at eye level with the speaking face clearly visible. The speaker (S1) says: <d>[English] Good morning. Let me show you something *new* today.</d> The line is spoken with this delivery: calm, warm and clear, with extra stress on \"new\". After the last word the lips close, the jaw settles and the face holds its final expression; only quiet room tone continues to the end of the clip.\n\noverall_soundscape: Quiet, natural room tone. Clean production audio keeps the voice clear and close, in front of the mix.\n\nnon_diegetic_music: N/A",
+   "preview": "Format: three text-only fields (no gallery file cited)\nSpeaker 1 (S1): on camera; voice from the description (AI); look from the description; about 3.6 s of speech.\nSuggested length: 5.5 s = 141 frames at 24 fps (too long and the speaker fills the time, too short and the line is rushed).",
+   "suggestedSeconds": 5.5,
+   "frames": 141
+  }
+ },
+ {
+  "name": "two speakers on camera, stress, scene and sound",
+  "args": {
+   "line": "We leave *tonight*. Pack light.",
+   "delivery": "low, urgent, almost a whisper",
+   "character": "a man in his fifties with a grey beard and a worn leather jacket",
+   "scene": "two men wait at a rain-soaked bus stop at night, lit by a flickering street lamp",
+   "sound_effects": "steady rain on the shelter roof, a distant car passing",
+   "line_2": "And go where? This is *home*.",
+   "delivery_2": "tired, then angry on the last word",
+   "character_2": "a young man in a dark hoodie"
+  },
+  "expected": {
+   "prompt": "integrated_multimodal_description: [Shot 1] A two-person dialogue scene with clean, natural production audio; each speaker keeps a clearly distinct voice and the lines alternate without overlap. Two men wait at a rain-soaked bus stop at night, lit by a flickering street lamp. The camera holds a steady medium two-shot at eye level with both faces clearly visible. The first speaker (S1), a man in his fifties with a grey beard and a worn leather jacket, on the left of the frame, says: <d>[English] We leave *tonight*. Pack light.</d> The line is spoken with this delivery: low, urgent, almost a whisper, with extra stress on \"tonight\". After a short pause, the second speaker (S2), a young man in a dark hoodie, on the right of the frame, answers: <d>[English] And go where? This is *home*.</d> The line is spoken with this delivery: tired, then angry on the last word, with extra stress on \"home\". After the last word the lips close, the jaws settle and both faces hold their final expressions; only the ambience continues to the end of the clip.\n\noverall_soundscape: Steady rain on the shelter roof, a distant car passing. Clean production audio keeps the voices clear and close, in front of the mix.\n\nnon_diegetic_music: N/A",
+   "preview": "Format: three text-only fields (no gallery file cited)\nSpeaker 1 (S1): on camera; voice from the description (AI); look from the description; about 2.0 s of speech.\nSpeaker 2 (S2): on camera; voice from the description (AI); look from the description; about 2.4 s of speech.\nSuggested length: 6.5 s = 158 frames at 24 fps (too long and the speaker fills the time, too short and the line is rushed).",
+   "suggestedSeconds": 6.5,
+   "frames": 158
+  }
+ },
+ {
+  "name": "off-screen voice-over, close-up camera",
+  "args": {
+   "line": "Fresh roast. Ready *before* you are.",
+   "delivery": "bright and confident, a smile in the voice",
+   "speaker_mode": "off-screen voice-over",
+   "camera": "steady close-up",
+   "sound_effects": "coffee pouring, a soft cafe murmur"
+  },
+  "expected": {
+   "prompt": "integrated_multimodal_description: [Shot 1] A voice-over scene with clean, close studio audio focused on the narrated line. The camera holds a steady close-up. The speaker (S1) says in an off-screen voiceover: <d>[English] Fresh roast. Ready *before* you are.</d> The line is spoken with this delivery: bright and confident, a smile in the voice, with extra stress on \"before\". After the last word the voice-over ends and only the ambience continues to the end of the clip.\n\noverall_soundscape: Coffee pouring, a soft cafe murmur. Clean production audio keeps the voice clear and close, in front of the mix.\n\nnon_diegetic_music: N/A",
+   "preview": "Format: three text-only fields (no gallery file cited)\nSpeaker 1 (S1): off-screen voice-over; voice from the description (AI); look from the description; about 2.4 s of speech.\nSuggested length: 5 s = 124 frames at 24 fps (too long and the speaker fills the time, too short and the line is rushed).",
+   "suggestedSeconds": 5.0,
+   "frames": 124
+  }
+ },
+ {
+  "name": "@audio1 voice reference (six sections)",
+  "args": {
+   "line": "Welcome back to the workshop. Today we *build* the frame.",
+   "delivery": "",
+   "character": "a carpenter in a flannel shirt",
+   "voice_source": "@audio1 voice reference"
+  },
+  "expected": {
+   "prompt": "subject_definitions:\n@audio1 is the voice-timbre and delivery reference for the speaker (S1), a carpenter in a flannel shirt; its original signal and words are not copied.\n\nsummary:\n[audio reference] A dialogue scene in which one speaker says a single line with clear, natural delivery.\n\nretention_analysis:\n@audio1: reference - its vocal timbre and delivery guide the speaker's newly generated speech without copying the source signal or words.\n\ndetailed_description:\nA dialogue scene with clean, natural production audio focused on the spoken line.\n\n[Shot 1] The camera holds a steady medium shot at eye level with the speaking face clearly visible. The speaker (S1), a carpenter in a flannel shirt, says, with the voice timbre of @audio1: <d>[English] Welcome back to the workshop. Today we *build* the frame.</d> Extra stress falls on \"build\". After the last word the lips close, the jaw settles and the face holds its final expression; only quiet room tone continues to the end of the clip.\n\noverall_soundscape:\nQuiet, natural room tone. Clean production audio keeps the voice clear and close, in front of the mix.\n\nnon_diegetic_music:\nN/A",
+   "preview": "Format: six Ref2VA sections (the prompt cites gallery files)\nSpeaker 1 (S1): on camera; voice @audio1; look from the description; about 4.0 s of speech.\nSuggested length: 5.5 s = 141 frames at 24 fps (too long and the speaker fills the time, too short and the line is rushed).\nGallery tokens: @audioN is the Nth audio card and @imageN the Nth image card; the gallery adapters turn them into <Audio n> / <Picture n> (audio numbers move up by one for each reference video with sound). Files in the gallery that the prompt does not cite still condition the run.",
+   "suggestedSeconds": 5.5,
+   "frames": 141
+  }
+ },
+ {
+  "name": "@image1 look + @audio1 voice, second speaker @image2 look",
+  "args": {
+   "line": "You kept the old map?",
+   "look_source": "@image1 look reference",
+   "voice_source": "@audio1 voice reference",
+   "line_2": "Every *single* line of it.",
+   "look_source_2": "@image2 look reference",
+   "character_2": "an old sailor",
+   "camera": "slow push-in"
+  },
+  "expected": {
+   "prompt": "subject_definitions:\n<Subject 1> is the person whose facial identity, hair and clothing come from @image1.\n<Subject 2> is an old sailor, whose facial identity, hair and clothing come from @image2.\n@audio1 is the voice-timbre reference for <Subject 1> (S1); its original signal and words are not copied, and the delivery follows the written direction.\n\nsummary:\n[reference generation + audio reference] A two-person dialogue scene in which two speakers exchange one line each, every voice stable and clearly distinct.\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - the facial identity, hair and clothing from @image1 stay consistent while the expression and mouth follow the performance.\n<Subject 2> (appears in [Shot 1]): fully_preserved - the facial identity, hair and clothing from @image2 stay consistent while the expression and mouth follow the performance.\n@audio1: reference - its vocal timbre guides <Subject 1>'s newly generated speech with a new delivery, without copying the source signal or words.\n\ndetailed_description:\nA two-person dialogue scene with clean, natural production audio; each speaker keeps a clearly distinct voice and the lines alternate without overlap.\n\n[Shot 1] The camera pushes in slowly with small amplitude on the two speakers, both faces clearly visible. <Subject 1> (S1), on the left of the frame, says, with the voice timbre of @audio1: <d>[English] You kept the old map?</d> The line is spoken with this delivery: calm, warm and clear. After a short pause, <Subject 2> (S2), an old sailor, on the right of the frame, answers: <d>[English] Every *single* line of it.</d> Extra stress falls on \"single\". After the last word the lips close, the jaws settle and both faces hold their final expressions; only quiet room tone continues to the end of the clip.\n\noverall_soundscape:\nQuiet, natural room tone. Clean production audio keeps the voices clear and close, in front of the mix.\n\nnon_diegetic_music:\nN/A",
+   "preview": "Format: six Ref2VA sections (the prompt cites gallery files)\nSpeaker 1 (S1): on camera; voice @audio1; look @image1; about 2.0 s of speech.\nSpeaker 2 (S2): on camera; voice from the description (AI); look @image2; about 2.0 s of speech.\nSuggested length: 6.5 s = 158 frames at 24 fps (too long and the speaker fills the time, too short and the line is rushed).\nGallery tokens: @audioN is the Nth audio card and @imageN the Nth image card; the gallery adapters turn them into <Audio n> / <Picture n> (audio numbers move up by one for each reference video with sound). Files in the gallery that the prompt does not cite still condition the run.",
+   "suggestedSeconds": 6.5,
+   "frames": 158
+  }
+ },
+ {
+  "name": "non-English: Japanese line",
+  "args": {
+   "line": "おはようございます。今日は*新しい*ものをお見せします。",
+   "language": "Japanese",
+   "delivery": "calm and polite"
+  },
+  "expected": {
+   "prompt": "integrated_multimodal_description: [Shot 1] A dialogue scene with clean, natural production audio focused on the spoken line. The camera holds a steady medium shot at eye level with the speaking face clearly visible. The speaker (S1) says: <d>[Japanese] おはようございます。今日は*新しい*ものをお見せします。</d> The line is spoken with this delivery: calm and polite, with extra stress on \"新しい\". After the last word the lips close, the jaw settles and the face holds its final expression; only quiet room tone continues to the end of the clip.\n\noverall_soundscape: Quiet, natural room tone. Clean production audio keeps the voice clear and close, in front of the mix.\n\nnon_diegetic_music: N/A",
+   "preview": "Format: three text-only fields (no gallery file cited)\nSpeaker 1 (S1): on camera; voice from the description (AI); look from the description; about 3.7 s of speech.\nSuggested length: 5.5 s = 141 frames at 24 fps (too long and the speaker fills the time, too short and the line is rushed).",
+   "suggestedSeconds": 5.5,
+   "frames": 141
+  }
+ },
+ {
+  "name": "non-English: Spanish two speakers",
+  "args": {
+   "line": "¿Has visto mi *llave*?",
+   "language": "Spanish",
+   "line_2": "Está en la mesa, como siempre.",
+   "speaker_mode_2": "off-screen voice-over"
+  },
+  "expected": {
+   "prompt": "integrated_multimodal_description: [Shot 1] A two-person dialogue scene with clean, natural production audio; each speaker keeps a clearly distinct voice and the lines alternate without overlap. The camera holds a steady medium shot at eye level with the speaking face clearly visible. The first speaker (S1) says: <d>[Spanish] ¿Has visto mi *llave*?</d> The line is spoken with this delivery: calm, warm and clear, with extra stress on \"llave\". After a short pause, the second speaker (S2) says in an off-screen voiceover: <d>[Spanish] Está en la mesa, como siempre.</d> After the last word the lips close, the jaw settles and the face holds its final expression; only quiet room tone continues to the end of the clip.\n\noverall_soundscape: Quiet, natural room tone. Clean production audio keeps the voices clear and close, in front of the mix.\n\nnon_diegetic_music: N/A",
+   "preview": "Format: three text-only fields (no gallery file cited)\nSpeaker 1 (S1): on camera; voice from the description (AI); look from the description; about 1.6 s of speech.\nSpeaker 2 (S2): off-screen voice-over; voice from the description (AI); look from the description; about 2.4 s of speech.\nSuggested length: 6.5 s = 158 frames at 24 fps (too long and the speaker fills the time, too short and the line is rushed).",
+   "suggestedSeconds": 6.5,
+   "frames": 158
+  }
+ },
+ {
+  "name": "Arabic line, scene camera",
+  "args": {
+   "line": "مرحبا بكم في *مدينتنا* الجميلة",
+   "language": "Arabic",
+   "camera": "as written in the scene field",
+   "scene": "a man walks through an old market at dusk while the camera tracks beside him"
+  },
+  "expected": {
+   "prompt": "integrated_multimodal_description: [Shot 1] A dialogue scene with clean, natural production audio focused on the spoken line. A man walks through an old market at dusk while the camera tracks beside him. The speaker (S1) says: <d>[Arabic] مرحبا بكم في *مدينتنا* الجميلة</d> The line is spoken with this delivery: calm, warm and clear, with extra stress on \"مدينتنا\". After the last word the lips close, the jaw settles and the face holds its final expression; only quiet room tone continues to the end of the clip.\n\noverall_soundscape: Quiet, natural room tone. Clean production audio keeps the voice clear and close, in front of the mix.\n\nnon_diegetic_music: N/A",
+   "preview": "Format: three text-only fields (no gallery file cited)\nSpeaker 1 (S1): on camera; voice from the description (AI); look from the description; about 2.0 s of speech.\nSuggested length: 5 s = 124 frames at 24 fps (too long and the speaker fills the time, too short and the line is rushed).",
+   "suggestedSeconds": 5.0,
+   "frames": 124
+  }
+ },
+ {
+  "name": "voice-over with a look reference (lips stay closed)",
+  "args": {
+   "line": "I never said goodbye.",
+   "look_source": "@image1 look reference",
+   "speaker_mode": "off-screen voice-over",
+   "character": "a man standing at a window"
+  },
+  "expected": {
+   "prompt": "subject_definitions:\n<Subject 1> is a man standing at a window, whose facial identity, hair and clothing come from @image1.\n\nsummary:\n[reference generation] A scene carried by one off-screen voice-over line with clear, natural delivery.\n\nretention_analysis:\n<Subject 1> (appears in [Shot 1]): fully_preserved - the facial identity, hair and clothing from @image1 stay consistent while the expression and mouth follow the performance.\n\ndetailed_description:\nA voice-over scene with clean, close studio audio focused on the narrated line.\n\n[Shot 1] The camera holds a steady medium shot at eye level. <Subject 1> (S1), a man standing at a window, says in an off-screen voiceover: <d>[English] I never said goodbye.</d> while <Subject 1>'s lips remain completely closed. The line is spoken with this delivery: calm, warm and clear. After the last word the voice-over ends and only quiet room tone continues to the end of the clip.\n\noverall_soundscape:\nQuiet, clean studio room tone. Clean production audio keeps the voice clear and close, in front of the mix.\n\nnon_diegetic_music:\nN/A",
+   "preview": "Format: six Ref2VA sections (the prompt cites gallery files)\nSpeaker 1 (S1): off-screen voice-over; voice from the description (AI); look @image1; about 1.6 s of speech.\nSuggested length: 5 s = 124 frames at 24 fps (too long and the speaker fills the time, too short and the line is rushed).\nGallery tokens: @audioN is the Nth audio card and @imageN the Nth image card; the gallery adapters turn them into <Audio n> / <Picture n> (audio numbers move up by one for each reference video with sound). Files in the gallery that the prompt does not cite still condition the run.",
+   "suggestedSeconds": 5.0,
+   "frames": 124
+  }
+ },
+ {
+  "name": "text-only format drops the references",
+  "args": {
+   "line": "Hello there.",
+   "voice_source": "@audio2 voice reference",
+   "look_source": "@image3 look reference",
+   "prompt_format": "text only (three fields)",
+   "extra_prompt": "Warm tungsten light from a desk lamp."
+  },
+  "expected": {
+   "prompt": "integrated_multimodal_description: [Shot 1] A dialogue scene with clean, natural production audio focused on the spoken line. The camera holds a steady medium shot at eye level with the speaking face clearly visible. The speaker (S1) says: <d>[English] Hello there.</d> The line is spoken with this delivery: calm, warm and clear. After the last word the lips close, the jaw settles and the face holds its final expression; only quiet room tone continues to the end of the clip.\nWarm tungsten light from a desk lamp.\n\noverall_soundscape: Quiet, natural room tone. Clean production audio keeps the voice clear and close, in front of the mix.\n\nnon_diegetic_music: N/A",
+   "preview": "Format: three text-only fields (no gallery file cited)\nSpeaker 1 (S1): on camera; voice from the description (AI); look from the description; about 0.8 s of speech.\nSuggested length: 5 s = 124 frames at 24 fps (too long and the speaker fills the time, too short and the line is rushed).\nNote: Text-only format: the voice and look references are left out; the speakers come from the descriptions alone.",
+   "suggestedSeconds": 5.0,
+   "frames": 124
+  }
+ },
+ {
+  "name": "extra prompt cites @image1 in auto mode",
+  "args": {
+   "line": "Ready when you are.",
+   "extra_prompt": "  The man wears the jacket from @image1.  "
+  },
+  "expected": {
+   "prompt": "subject_definitions:\nN/A\n\nsummary:\n[reference generation] A dialogue scene in which one speaker says a single line with clear, natural delivery.\n\nretention_analysis:\nN/A\n\ndetailed_description:\nA dialogue scene with clean, natural production audio focused on the spoken line.\n\n[Shot 1] The camera holds a steady medium shot at eye level with the speaking face clearly visible. The speaker (S1) says: <d>[English] Ready when you are.</d> The line is spoken with this delivery: calm, warm and clear. After the last word the lips close, the jaw settles and the face holds its final expression; only quiet room tone continues to the end of the clip.\nThe man wears the jacket from @image1.\n\noverall_soundscape:\nQuiet, natural room tone. Clean production audio keeps the voice clear and close, in front of the mix.\n\nnon_diegetic_music:\nN/A",
+   "preview": "Format: six Ref2VA sections (the prompt cites gallery files)\nSpeaker 1 (S1): on camera; voice from the description (AI); look from the description; about 1.6 s of speech.\nSuggested length: 5 s = 124 frames at 24 fps (too long and the speaker fills the time, too short and the line is rushed).\nGallery tokens: @audioN is the Nth audio card and @imageN the Nth image card; the gallery adapters turn them into <Audio n> / <Picture n> (audio numbers move up by one for each reference video with sound). Files in the gallery that the prompt does not cite still condition the run.",
+   "suggestedSeconds": 5.0,
+   "frames": 124
+  }
+ },
+ {
+  "name": "long line: over 15 s warning",
+  "args": {
+   "line": "This sentence keeps going so that the planner suggests a very long clip. This sentence keeps going so that the planner suggests a very long clip. This sentence keeps going so that the planner suggests a very long clip. This sentence keeps going so that the planner suggests a very long clip. This sentence keeps going so that the planner suggests a very long clip. This sentence keeps going so that the planner suggests a very long clip."
+  },
+  "expected": {
+   "prompt": "integrated_multimodal_description: [Shot 1] A dialogue scene with clean, natural production audio focused on the spoken line. The camera holds a steady medium shot at eye level with the speaking face clearly visible. The speaker (S1) says: <d>[English] This sentence keeps going so that the planner suggests a very long clip. This sentence keeps going so that the planner suggests a very long clip. This sentence keeps going so that the planner suggests a very long clip. This sentence keeps going so that the planner suggests a very long clip. This sentence keeps going so that the planner suggests a very long clip. This sentence keeps going so that the planner suggests a very long clip.</d> The line is spoken with this delivery: calm, warm and clear. After the last word the lips close, the jaw settles and the face holds its final expression; only quiet room tone continues to the end of the clip.\n\noverall_soundscape: Quiet, natural room tone. Clean production audio keeps the voice clear and close, in front of the mix.\n\nnon_diegetic_music: N/A",
+   "preview": "Format: three text-only fields (no gallery file cited)\nSpeaker 1 (S1): on camera; voice from the description (AI); look from the description; about 31.2 s of speech.\nSuggested length: 33 s = 804 frames at 24 fps (too long and the speaker fills the time, too short and the line is rushed).\nNote: About 33 s is longer than the quality-tested 15 s: generate the lines as separate takes and join them with the Dialogue Track Builder.",
+   "suggestedSeconds": 33.0,
+   "frames": 804
+  }
+ },
+ {
+  "name": "whitespace and placeholders",
+  "args": {
+   "line": "  First line\n\nsecond   part with　spaces  ",
+   "delivery": "N/A",
+   "character": "none",
+   "scene": "  a quiet kitchen;  ",
+   "sound_effects": "-",
+   "line_2": "   ",
+   "extra_prompt": "\n"
+  },
+  "expected": {
+   "prompt": "integrated_multimodal_description: [Shot 1] A dialogue scene with clean, natural production audio focused on the spoken line. A quiet kitchen;. The camera holds a steady medium shot at eye level with the speaking face clearly visible. The speaker (S1) says: <d>[English] First line second part with spaces</d> After the last word the lips close, the jaw settles and the face holds its final expression; only quiet room tone continues to the end of the clip.\n\noverall_soundscape: Quiet, natural room tone. Clean production audio keeps the voice clear and close, in front of the mix.\n\nnon_diegetic_music: N/A",
+   "preview": "Format: three text-only fields (no gallery file cited)\nSpeaker 1 (S1): on camera; voice from the description (AI); look from the description; about 2.4 s of speech.\nSuggested length: 5 s = 124 frames at 24 fps (too long and the speaker fills the time, too short and the line is rushed).",
+   "suggestedSeconds": 5.0,
+   "frames": 124
+  }
+ },
+ {
+  "name": "references format forced, no citation",
+  "args": {
+   "line": "Hold still.",
+   "prompt_format": "references (six sections)",
+   "delivery": "firm."
+  },
+  "expected": {
+   "prompt": "subject_definitions:\nN/A\n\nsummary:\n[reference generation] A dialogue scene in which one speaker says a single line with clear, natural delivery.\n\nretention_analysis:\nN/A\n\ndetailed_description:\nA dialogue scene with clean, natural production audio focused on the spoken line.\n\n[Shot 1] The camera holds a steady medium shot at eye level with the speaking face clearly visible. The speaker (S1) says: <d>[English] Hold still.</d> The line is spoken with this delivery: firm. After the last word the lips close, the jaw settles and the face holds its final expression; only quiet room tone continues to the end of the clip.\n\noverall_soundscape:\nQuiet, natural room tone. Clean production audio keeps the voice clear and close, in front of the mix.\n\nnon_diegetic_music:\nN/A",
+   "preview": "Format: six Ref2VA sections (the prompt cites gallery files)\nSpeaker 1 (S1): on camera; voice from the description (AI); look from the description; about 0.8 s of speech.\nSuggested length: 5 s = 124 frames at 24 fps (too long and the speaker fills the time, too short and the line is rushed).\nGallery tokens: @audioN is the Nth audio card and @imageN the Nth image card; the gallery adapters turn them into <Audio n> / <Picture n> (audio numbers move up by one for each reference video with sound). Files in the gallery that the prompt does not cite still condition the run.",
+   "suggestedSeconds": 5.0,
+   "frames": 124
+  }
+ },
+ {
+  "name": "error: <d> tag in the line",
+  "args": {
+   "line": "<d>[English] hi</d>"
+  },
+  "error": "line contains a <d> tag. Type only the spoken words; the builder adds <d>[Language] ...</d> itself."
+ },
+ {
+  "name": "error: both speakers use @audio1",
+  "args": {
+   "line": "A.",
+   "line_2": "B.",
+   "voice_source": "@audio1 voice reference",
+   "voice_source_2": "@audio1 voice reference"
+  },
+  "error": "Both speakers use @audio1 in voice_source and voice_source_2. Give each speaker a different reference, or let one of them use the description."
+ }
+]

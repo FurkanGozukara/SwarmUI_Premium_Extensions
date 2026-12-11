@@ -100,9 +100,9 @@ public partial class MiniMaxH3ReferencesExtension : Extension
     public override void PopulateMetadata()
     {
         ExtensionAuthor = "Furkan Gozukara";
-        Description = "Adds a prompt media uploader for every model (image / video / audio attachment cards with a waveform audio player, video previews, an exact-window trim uploader, trimming of attached cards in place, drag-to-reorder, paste and drop, the inputs browser, and LTX 2.5 Audio To Video source-audio hints), the complete MiniMax H3 reference workflow, a unified prompt uploader for up to nine images, three videos, and three audio files (with colored @image1 / @video1 / @audio1 prompt tokens and autocomplete), a single-reference trim uploader with an exact start/end window, explicit video/audio sampling shift overrides, audio-only generation on a 32x32 video canvas, native SOL attention, FirstBlockCache and audio-driven latent continuation, an exact-math low VRAM mode, and an optional Video Face Inpainting pass (YOLO face tracking of one or several ranked faces, H3 img2img face regeneration with locked audio, geometry-locked and hallucination-guarded stitching), each with a one-click parameter, MiniMax H3 Genjutsu (replace the person in a video with the character of an image: SAM 3.1 inverted motion guide, automatic Genjutsu prompt with a local Qwen3-VL describer, the clip's own length, aspect and soundtrack), plus an Init Audio group: an optional soundtrack the generated video follows exactly (lipsync, timing) for text-only, reference, and image-to-video MiniMax H3 generation, and a live token meter beside the prompt (estimated packed-sequence tokens vs the model's documented budget, updated as resolution, duration, references, init image / audio change), plus an optional Tela engine switch that renders MiniMax H3 and MiniMax H3 Image generations on the Tela C++/CUDA engine (dense or Spark sparse attention) from the same prompt, references, init image, init audio, schedule and LoRAs.";
+        Description = "Adds a prompt media uploader for every model (image / video / audio attachment cards with a waveform audio player, video previews, an exact-window trim uploader, trimming of attached cards in place, drag-to-reorder, paste and drop, the inputs browser, and LTX 2.5 Audio To Video source-audio hints), the complete MiniMax H3 reference workflow, a unified prompt uploader for up to nine images, three videos, and three audio files (with colored @image1 / @video1 / @audio1 prompt tokens and autocomplete), a single-reference trim uploader with an exact start/end window, explicit video/audio sampling shift overrides, audio-only generation on a 32x32 video canvas, native SOL attention, FirstBlockCache and audio-driven latent continuation, an exact-math low VRAM mode, and an optional Video Face Inpainting pass (YOLO face tracking of one or several ranked faces, H3 img2img face regeneration with locked audio, geometry-locked and hallucination-guarded stitching), each with a one-click parameter, MiniMax H3 Genjutsu (replace the person in a video with the character of an image: SAM 3.1 inverted motion guide, automatic Genjutsu prompt with a local Qwen3-VL describer, the clip's own length, aspect and soundtrack), plus an Init Audio group: an optional soundtrack the generated video follows exactly (lipsync, timing) for text-only, reference, and image-to-video MiniMax H3 generation, and a live token meter beside the prompt (estimated packed-sequence tokens vs the model's documented budget, updated as resolution, duration, references, init image / audio change), plus an optional Tela engine switch that renders MiniMax H3 and MiniMax H3 Image generations on the Tela C++/CUDA engine (dense or Spark sparse attention) from the same prompt, references, init image, init audio, schedule and LoRAs, plus a MiniMax H3 Director group: an optional latent upscale pass (the stage-1 audio locked, a short re-render at the new size), a Fast Motion Fix that re-renders smeared fast action, and finishing options (RTX upscale, anime cadence, smooth FPS, saved first/last frames and prompt, a before/after compare video), plus a Dialogue button beside the prompt that writes one or two spoken lines as a complete MiniMax H3 prompt (the same text as the ComfyUI Dialogue Line Builder node) and sets the suggested length.";
         License = "MIT";
-        Version = "1.26.4";
+        Version = "1.28.0";
         ReadmeURL = "https://github.com/FurkanGozukara/SwarmUI_Premium_Extensions";
     }
 
@@ -162,6 +162,7 @@ public partial class MiniMaxH3ReferencesExtension : Extension
         RegisterRefModParameters();
         RegisterGenjutsuParameters();
         RegisterTelaParameters();
+        RegisterDirectorParameters();
         T2IParamInput.SpecialParameterHandlers.Add(PreferInstalledTextEncoder);
         // Audio-only H3 intentionally uses a 32px disposable video stream and
         // supports the native H3 frame range beyond SwarmUI's generic video cap.
@@ -213,6 +214,8 @@ public partial class MiniMaxH3ReferencesExtension : Extension
         WorkflowGenerator.AddStep(ApplyRefMods, 201);
         WorkflowGenerator.AddStep(UseStereoReferenceEncoder, 202);
         WorkflowGenerator.AddStep(ApplyVideoDecoder, 203);
+        // MiniMax H3 Director: wraps the core video decode (1) and Image To Video (11) steps, adds its check (-7.94) and finishing (60)
+        RegisterDirectorSteps();
         Logs.Info("MiniMax H3 complete image, video, and audio reference support initialized.");
     }
 
@@ -834,6 +837,12 @@ public partial class MiniMaxH3ReferencesExtension : Extension
             return false;
         }
         JObject sampler = g.Workflow[$"{avLatent[0]}"] as JObject;
+        // MiniMax H3 Upscale re-renders a latent whose audio MiniMaxH3FaceAudioLock copied from the stage-1 sampler: follow it there
+        for (int hop = 0; hop < 4 && sampler?["inputs"]?["latent_image"] is JArray lockPath && g.Workflow[$"{lockPath[0]}"] is JObject lockNode
+            && $"{lockNode["class_type"]}" == "MiniMaxH3FaceAudioLock" && lockNode["inputs"]?["source_latent"] is JArray sourceLatent; hop++)
+        {
+            sampler = g.Workflow[$"{sourceLatent[0]}"] as JObject;
+        }
         return sampler?["inputs"]?["latent_image"] is JArray latentImage && latentImage.Count > 1 && $"{latentImage[0]}" == conditioningNode && $"{latentImage[1]}" == "1";
     }
 
@@ -879,9 +888,10 @@ public partial class MiniMaxH3ReferencesExtension : Extension
         {
             throw new SwarmReadableErrorException($"Video Face Inpainting expected decoded video frames but received {g.CurrentMedia?.DataType}.");
         }
-        // The audio lock needs the sampled AV latent: walk back from the decoded frames to the AV split node.
-        (JObject splitNode, JArray _) = FindUpstream(g, g.CurrentMedia.Path, "LTXVSeparateAVLatent");
-        JArray sampledLatent = splitNode?["inputs"]?["av_latent"] as JArray;
+        // The audio lock needs the sampled AV latent: walk back from the decoded frames to the AV split node
+        // (or to MiniMax H3 Fast Motion Fix, which decodes its own frames from the stage-1 latent).
+        (JObject splitNode, JArray _) = FindUpstream(g, g.CurrentMedia.Path, "LTXVSeparateAVLatent", "MiniMaxH3FastMotionRerender");
+        JArray sampledLatent = (splitNode?["inputs"]?["av_latent"] ?? splitNode?["inputs"]?["samples"]) as JArray;
         if (sampledLatent is null)
         {
             throw new SwarmReadableErrorException("Video Face Inpainting could not find the sampled MiniMax H3 audio/video latent in the workflow.");

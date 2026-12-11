@@ -32,9 +32,19 @@ public class InitVideoContinuationExtension : Extension
         public string FFmpegPath = ffmpegPath;
 
         public bool UseStreamingMerge = useStreamingMerge;
+
+        /// <summary>With Continue Audio: the source soundtrack of the context window (AUDIO output of SwarmInitVideoContextOnGrid).</summary>
+        public JArray ContextAudio;
     }
 
     private const string StreamingFeature = "init_video_continuation_ffmpeg";
+
+    /// <summary>Feature id advertised when the backend has this extension's SwarmInitVideoContextOnGrid node (context frames on the
+    /// 24 FPS grid plus the soundtrack of that window).</summary>
+    private const string ContextAudioFeature = "init_video_continuation_audio";
+
+    /// <summary>MiniMax H3 renders at 24 FPS: the context frames are taken on that time grid when Continue Audio is on.</summary>
+    private const double H3GridFps = 24.0;
     private static readonly ConditionalWeakTable<WorkflowGenerator, ContinuationState> States = new();
     private static readonly HashSet<string> OutputNodeClasses =
     [
@@ -55,14 +65,15 @@ public class InitVideoContinuationExtension : Extension
     private static bool _initialized;
     private static T2IRegisteredParam<bool> ContinueInitVideo;
     private static T2IRegisteredParam<string> ContinuationFrames;
+    private static T2IRegisteredParam<bool> ContinueAudio;
 
     /// <summary>This extension is installed by the SECourses updater rather than a git clone, so metadata is set directly instead of read from git.</summary>
     public override void PopulateMetadata()
     {
         ExtensionAuthor = "Furkan Gozukara";
-        Description = "Continues an Init Image video from 1, 5, 22, 39, or 56 final frames and saves the source and generated video as one result.";
+        Description = "Continues an Init Image video from 1, 5, 22, 39, or 56 final frames and saves the source and generated video as one result. Optional Continue Audio (MiniMax H3, 5+ frames) also continues the source soundtrack across the join.";
         License = "MIT";
-        Version = "1.3.1";
+        Version = "1.4.0";
         ReadmeURL = "https://github.com/FurkanGozukara/SwarmUI_Premium_Extensions/tree/main/InitVideoContinuation";
     }
 
@@ -80,6 +91,7 @@ public class InitVideoContinuationExtension : Extension
             ComfyUISelfStartBackend.CustomNodePaths.Add(customNodeRoot);
         }
         ComfyUIBackendExtension.NodeToFeatureMap["SwarmInitVideoContinuationSave"] = StreamingFeature;
+        ComfyUIBackendExtension.NodeToFeatureMap["SwarmInitVideoContextOnGrid"] = ContextAudioFeature;
     }
 
     public override void OnInit()
@@ -108,6 +120,12 @@ public class InitVideoContinuationExtension : Extension
             OrderPriority: -3.0, IsAdvanced: true, DependNonDefault: ContinueInitVideo.Type.ID,
             Permission: Permissions.ParamVideo, ChangeWeight: 8,
             GetValues: (_) => ["1", "5", "22", "39", "56"]));
+        ContinueAudio = T2IParamTypes.Register<bool>(new(
+            "Continue Audio",
+            "With 5, 22, 39 or 56 context frames and a MiniMax H3 Video Model: also continue the source video's sound. The soundtrack of the context window is given to MiniMax H3 together with the frames, so voices, music and ambience carry on across the join. The context frames are then taken on MiniMax H3's 24 FPS time grid, so 25, 30 or 60 FPS sources keep their real speed. Ignored with Init Audio (which sets the whole soundtrack). Off (default): frames only, as before.",
+            "false", IgnoreIf: "false", FeatureFlag: ContextAudioFeature, Group: T2IParamTypes.GroupInitImage,
+            OrderPriority: -2.9, IsAdvanced: true, DependNonDefault: ContinueInitVideo.Type.ID,
+            Permission: Permissions.ParamVideo, ChangeWeight: 2));
 
         WorkflowGenerator.AddStep(PrepareLastFrameInit, -8.9);
         WorkflowGenerator.AltImageToVideoPostHandlers.Add(ApplyH3ContextGuide);
@@ -180,10 +198,32 @@ public class InitVideoContinuationExtension : Extension
             && g.Features.Contains(StreamingFeature)
             && streamingSettingsSupported;
 
+        bool gridContext = false;
+        if (contextFrames > 1 && g.UserInput.Get(ContinueAudio, false))
+        {
+            if (sourceVideoPath is null || WorkflowGenerator.RestrictCustomNodes || !g.Features.Contains(ContextAudioFeature))
+            {
+                Logs.Warning("Continue Audio needs the Init Image video as a loaded video file and the SwarmInitVideoContextOnGrid node on the backend (restart the backend after updating). Continuing with the frames only.");
+            }
+            else
+            {
+                gridContext = true;
+            }
+        }
+
         string contextBatch;
         string lastFrame;
         string frameCount = null;
-        if (useStreamingMerge)
+        if (gridContext)
+        {
+            contextBatch = g.CreateNode("SwarmInitVideoContextOnGrid", new JObject()
+            {
+                ["video"] = ClonePath(sourceVideoPath),
+                ["context_frames"] = contextFrames,
+                ["fps"] = H3GridFps
+            });
+        }
+        else if (useStreamingMerge)
         {
             contextBatch = g.CreateNode("SwarmInitVideoLastFrame", new JObject()
             {
@@ -227,7 +267,10 @@ public class InitVideoContinuationExtension : Extension
 
         States.Remove(g);
         States.Add(g, new ContinuationState(originalVideo, ClonePath(contextBatchPath), contextFrames,
-            GetSourceDuration(g), sourceVideoPath, ffmpegPath, useStreamingMerge));
+            GetSourceDuration(g), sourceVideoPath, ffmpegPath, useStreamingMerge)
+        {
+            ContextAudio = gridContext ? WorkflowGenerator.NodePath(contextBatch, 1) : null
+        });
 
         WGNodeData generationImage;
         if (hasInitNoise)
@@ -237,7 +280,7 @@ public class InitVideoContinuationExtension : Extension
         }
         else
         {
-            if (useStreamingMerge)
+            if (useStreamingMerge || frameCount is null)
             {
                 ReplaceNodeConnectionExcept(g, originalVideoPath, lastFramePath, contextBatch, lastFrame);
             }
@@ -264,9 +307,10 @@ public class InitVideoContinuationExtension : Extension
             g.UserInput.Remove(T2IParamTypes.Video2VideoCreativity);
             Logs.Info("Ignored Video2Video Creativity because video continuation uses only the selected final context frames.");
         }
-        Logs.Info(useStreamingMerge
+        Logs.Info((useStreamingMerge
             ? $"Prepared the Init Image video's final {contextFrames} frame(s) with the streaming continuation path."
-            : $"Prepared the Init Image video's final {contextFrames} frame(s) with SwarmUI's frame-batch fallback path.");
+            : $"Prepared the Init Image video's final {contextFrames} frame(s) with SwarmUI's frame-batch fallback path.")
+            + (gridContext ? " Continue Audio: the frames are on the 24 FPS grid and the window's soundtrack is anchored too." : ""));
     }
 
     private static void ApplyH3ContextGuide(WorkflowGenerator.ImageToVideoGenInfo genInfo)
@@ -297,16 +341,37 @@ public class InitVideoContinuationExtension : Extension
             conditioningInputs.Remove("first_frame");
         }
 
-        string guide = g.CreateNode("MiniMaxH3AddGuide", new JObject()
+        JObject guideInputs = new()
         {
             ["positive"] = ClonePath(genInfo.PosCond),
             ["vae"] = ClonePath(genInfo.Vae.Path),
             ["latent"] = ClonePath(g.CurrentMedia.Path),
             ["image"] = ClonePath(state.ContextImages),
             ["frame_idx"] = 0
-        });
+        };
+        bool withAudio = false;
+        if (state.ContextAudio is not null)
+        {
+            // MiniMax H3 References' "Init Audio" (another extension: looked up by its parameter id)
+            if (T2IParamTypes.TryGetType("initaudio", out T2IParamType initAudio, g.UserInput) && g.UserInput.TryGetRaw(initAudio, out object initAudioValue) && initAudioValue is not null)
+            {
+                Logs.Info("Continue Audio is ignored because Init Audio sets the whole soundtrack.");
+            }
+            else if (g.CurrentAudioVae is null)
+            {
+                Logs.Warning("Continue Audio found no MiniMax H3 audio VAE for the Image To Video pass; continuing with the frames only.");
+            }
+            else
+            {
+                // a silent source gives no audio (None): the guide then anchors the frames only
+                guideInputs["audio"] = ClonePath(state.ContextAudio);
+                guideInputs["audio_vae"] = ClonePath(g.CurrentAudioVae.Path);
+                withAudio = true;
+            }
+        }
+        string guide = g.CreateNode("MiniMaxH3AddGuide", guideInputs);
         genInfo.PosCond = WorkflowGenerator.NodePath(guide, 0);
-        Logs.Info($"Attached {state.ContextFrames} final video frames with MiniMax H3's native guide.");
+        Logs.Info($"Attached {state.ContextFrames} final video frames{(withAudio ? " and their soundtrack" : "")} with MiniMax H3's native guide.");
     }
 
     private static int ParseContextFrames(string value)

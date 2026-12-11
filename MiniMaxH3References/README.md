@@ -3,6 +3,64 @@
 Furkan Gozukara's SwarmUI integration for the official ComfyUI MiniMax H3
 `MiniMaxH3ReferenceToVideo` node.
 
+## Dialogue helper (1.28.0)
+
+While a MiniMax H3 model is selected (or a MiniMax H3 Video Model in Image To Video), the prompt toolbar shows
+**💬 Dialogue**. It opens the fields of the ComfyUI **Dialogue Line Builder - MiniMax H3** node (`SECoursesH3DialoguePrompt`,
+FoleyExtension `director_dialogue.py`): line (wrap a word in `*asterisks*` to stress it), delivery, character, scene, sound
+effects, language (the 11 languages MiniMax H3 documents as stable), voice source (AI voice from the description, or the
+`@audio1` / `@audio2` attachment as a voice-timbre reference), look source (`@image1`-`@image4`), speaker mode (on camera or
+off-screen voice-over), an optional second speaker with the same fields, camera, prompt format and extra text. A live
+preview shows the exact prompt, the format, each speaker and the estimated speech time; **Write To Prompt** replaces the
+prompt with it, and the checkbox beside it also sets Text2Video Frames (Video Frames in Image To Video) to the suggested
+length on MiniMax H3's 17k+5 grid (eg 5 s = 124, 5.5 s = 141, 6 s = 158). Without `@` citations the prompt has the three text-only fields;
+with `@audio` / `@image` citations it has the six Ref2VA sections (turn MiniMax H3 References on and attach the files).
+
+The builder in `Assets/minimax_h3_prompt_references.js` is a line-for-line port of the node's `build_dialogue_prompt`, so the
+same inputs give the same prompt in ComfyUI and SwarmUI. `tests/DialogueParity` (repository root) proves it:
+`make_fixtures.py <FoleyExtension path>` writes the node's output for 16 cases (one speaker, two speakers, voice-over,
+`@audio1` voice, `@image1` look, Japanese, Spanish, Arabic, error texts, ...) and `node dialogue_parity.test.mjs` runs the
+shipped JavaScript on them and compares the prompt, preview, suggested seconds and frame count. Change both together.
+
+## MiniMax H3 Director (1.27.0)
+
+The new **MiniMax H3 Director** group (closed by default, after the Mouth Pass) brings the finishing passes of the
+SECourses ComfyUI MiniMax H3 Director preset to SwarmUI. Every option is off by default, and the workflow does not change
+while they are off. They work on MiniMax H3 text, reference, Init Audio and Image To Video (MiniMax H3 Video Model, also
+Continue From Last Video Frames) generations.
+
+- **MiniMax H3 Upscale**: after the main sampler, `LatentUpscaleModelLoader` + `MiniMaxH3LatentUpscaleWithModel`
+  enlarge the video latent to **MiniMax H3 Upscale Long Side** (default 1920, aspect kept, multiples of 32),
+  `MiniMaxH3FaceAudioLock` keeps the stage-1 audio exactly, and a short re-render (`BasicGuider`, `KSamplerSelect` lcm,
+  `ManualSigmas` `0.8, 0.571429, 0.333333, 0.0`, `SamplerCustomAdvanced`) adds detail at the new size. The prompt and
+  reference conditioning is reused; first/last-frame keyframes and frame guides (they are encoded at the video size) are
+  encoded again at the new size, from the init image before SwarmUI resized it. Needs
+  `minimax_h3_latent_upscaler_3d_conv_v1_bf16.safetensors` in Models/latent_upscale_models.
+- **MiniMax H3 Fast Motion Fix**: `MiniMaxH3FastMotionRerender` (ComfyUI-TeaCache) replaces the decode: the fast spans
+  are slowed down, re-rendered and returned to real time. With Upscale on it renders at the upscale size and replaces the
+  upscale pass, with less fine detail than Upscale alone. Quality, audio choice and the detection method are options. With
+  Init Audio the init audio stays the soundtrack. Switch it on only when big fast moves smear (a spinning staff, swings,
+  sports); small fast details may not improve, so compare with it off at the same seed.
+- **MiniMax H3 Upscale Seed** (default 11; -1 = the main Seed of each image), **Sampler** (lcm) and **Sigmas** are shared
+  by both passes.
+- Finishing (`SECoursesH3DirectorFinish`, FoleyExtension) on the final frames, after the mouth pass and SwarmUI's trim
+  and frame interpolation, before the final save: **RTX Upscale** (scale, quality; needs an NVIDIA RTX GPU, and the nvidia-vfx package installs
+  itself into the backend Python on first RTX use, Python 3.12 or newer), **Anime Cadence** (mode, pick),
+  **Smooth FPS** (target FPS; the saved video gets the new frame rate), **Save First Last Frames** (PNG, also shown with
+  the result), **Save Prompt Text**, and **Save Before After Compare** (`SECoursesCompareVideo`, saved as a second video:
+  the first-stage video next to the finished one).
+- Refused with a clear message: Upscale / Fast Motion Fix with Long Lip Sync, the Tela engine or Genjutsu; Smooth FPS
+  with SwarmUI's Frame Interpolation or with Continue From Last Video Frames. Audio Only skips the group.
+
+Finding a good take (seed hunt): leave the Director passes off and set **Images** to 4 or more. SwarmUI gives image 1 the
+Seed, image 2 Seed+1, and so on (with Variation Seed Strength above 0 the Variation Seed counts up instead), and the same
+seed and settings always give the same first-stage video. Set Seed to the take you like, Images to 1, and turn Upscale or
+Fast Motion Fix on: only the extra pass is new. The Director presets do this for you: "MiniMax H3 Director - Seed Hunt 3
+Takes", then "MiniMax H3 Director - Final 2K" (Upscale 1920, compare video and first/last frames; Fast Motion Fix off).
+
+Dialogue / voice lab: write the lines with the **💬 Dialogue** button (1.28.0, above), try voices cheaply with Audio Only
+and Images 3, then give the chosen take to Init Audio so the video is lip-synced to it exactly.
+
 ## Text encoders in text_encoders and clip (1.26.4)
 
 SwarmUI reads text encoders only from the folders of its `SDClipFolder` setting (Server Configuration, Paths). Installs

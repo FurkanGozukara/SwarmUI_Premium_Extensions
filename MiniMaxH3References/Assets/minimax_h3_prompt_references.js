@@ -643,6 +643,13 @@ class MiniMaxH3PromptReferences {
         this.trimUploadButton.textContent = '✂ Add A Reference With Trim';
         this.trimUploadButton.title = 'Add one video or audio reference and pick the exact start/end window to use from it';
 
+        // Dialogue helper: the ComfyUI Dialogue Line Builder's form, writing the same MiniMax H3 prompt into the prompt box.
+        this.dialogueButton = document.createElement('button');
+        this.dialogueButton.type = 'button';
+        this.dialogueButton.className = 'basic-button minimax-h3-prompt-reference-dialogue';
+        this.dialogueButton.textContent = '💬 Dialogue';
+        this.dialogueButton.title = 'Write a spoken line, or a two-person exchange, as a complete MiniMax H3 prompt (exact words, delivery, voice and look references, scene, sound) and set the suggested length';
+
         this.status = document.createElement('span');
         this.status.className = 'minimax-h3-prompt-reference-status';
         this.status.setAttribute('aria-live', 'polite');
@@ -674,7 +681,7 @@ class MiniMaxH3PromptReferences {
         this.trimFileInput.className = 'minimax-h3-prompt-reference-file-input';
         this.trimFileInput.setAttribute('aria-label', 'Add one MiniMax H3 reference with trim');
 
-        this.toolbar.append(this.uploadButton, this.trimUploadButton, this.status, this.tokenMeter.element, this.soundtrackHint, this.hint, this.fileInput, this.trimFileInput);
+        this.toolbar.append(this.uploadButton, this.trimUploadButton, this.dialogueButton, this.status, this.tokenMeter.element, this.soundtrackHint, this.hint, this.fileInput, this.trimFileInput);
         this.extraArea.prepend(this.toolbar);
     }
 
@@ -685,6 +692,7 @@ class MiniMaxH3PromptReferences {
             this.fileInput.value = '';
         });
         this.trimUploadButton.addEventListener('click', () => this.trimFileInput.click());
+        this.dialogueButton.addEventListener('click', () => this.openDialogueHelper());
         this.trimFileInput.addEventListener('change', () => {
             let file = this.trimFileInput.files[0];
             this.trimFileInput.value = '';
@@ -835,6 +843,28 @@ class MiniMaxH3PromptReferences {
         let meterOnly = !active && this.tokenMeterWanted;
         this.toolbar.style.display = active || meterOnly ? 'flex' : 'none';
         this.toolbar.classList.toggle('minimax-h3-toolbar-meter-only', meterOnly);
+        // The Dialogue helper is for MiniMax H3 only: a MiniMax H3 base model, or a MiniMax H3 Image To Video model.
+        let dialogue = active || (typeof minimaxH3VideoModelSelected === 'function' && minimaxH3VideoModelSelected());
+        this.dialogueButton.classList.toggle('minimax-h3-dialogue-available', dialogue);
+        this.dialogueButton.style.display = dialogue ? '' : 'none';
+    }
+
+    /** Opens the Dialogue form; its prompt replaces the prompt box text and the suggested length can set the frame count. */
+    openDialogueHelper() {
+        new MiniMaxH3DialoguePopup((prompt, frames, framesInput) => {
+            this.promptBox.value = prompt;
+            triggerChangeFor(this.promptBox);
+            if (frames && framesInput) {
+                let toggle = document.getElementById(`${framesInput.id}_toggle`);
+                if (toggle && !toggle.checked) {
+                    toggle.checked = true;
+                    triggerChangeFor(toggle);
+                }
+                framesInput.value = frames;
+                triggerChangeFor(framesInput);
+            }
+            this.tokenMeterController?.scheduleRefresh();
+        });
     }
 
     updateActiveState() {
@@ -1826,6 +1856,16 @@ function minimaxH3MouthPassFeature() {
     return [add, remove];
 }
 
+/** The MiniMax H3 Director options (upscale, fast motion fix, finishing) work on MiniMax H3 base or Image To Video videos,
+ * so they follow the same model gating as the mouth pass. */
+function minimaxH3VideoPassFeature(flag) {
+    let [add, remove] = minimaxH3NodeGatedFeature(flag);
+    if (remove.includes(flag) && minimaxH3VideoModelSelected()) {
+        return [[flag], []];
+    }
+    return [add, remove];
+}
+
 /** The Tela engine switch renders MiniMax H3 base models, MiniMax H3 Image models and the MiniMax H3 Image To Video model. */
 function minimaxH3TelaFeature() {
     let flag = 'secourses_h3_tela';
@@ -1849,6 +1889,9 @@ if (typeof featureSetChangers != 'undefined') {
     featureSetChangers.push(() => minimaxH3LongLipSyncFeature());
     featureSetChangers.push(() => minimaxH3MouthPassFeature());
     featureSetChangers.push(() => minimaxH3NodeGatedFeature('minimax_h3_genjutsu'));
+    featureSetChangers.push(() => minimaxH3VideoPassFeature('minimax_h3_director_upscale'));
+    featureSetChangers.push(() => minimaxH3VideoPassFeature('minimax_h3_fast_motion'));
+    featureSetChangers.push(() => minimaxH3VideoPassFeature('secourses_h3_director_finish'));
     // re-evaluate when the Image To Video model or group toggle changes (the core only re-evaluates on base model
     // changes); delegated so it also works when the parameter inputs are (re)built after this script loads
     document.addEventListener('change', (event) => {
@@ -1857,4 +1900,730 @@ if (typeof featureSetChangers != 'undefined') {
             reviseBackendFeatureSet();
         }
     }, true);
+}
+// ==================== MiniMax H3 Dialogue helper ====================
+
+// BEGIN SECoursesMiniMaxH3Dialogue builder (pure text, no DOM: tests/dialogue_parity runs this block under node.js)
+/**
+ * Port of FoleyExtension's director_dialogue.py build_dialogue_prompt (the ComfyUI "Dialogue Line Builder - MiniMax
+ * H3" node, SECoursesH3DialoguePrompt): the same fields, choices and wording, so the prompt the Dialogue helper writes
+ * into the prompt box is the prompt that node produces for the same inputs. Change both together.
+ * Python details kept: whitespace and letters follow Python's str rules, round() is half to even and % is never
+ * negative.
+ */
+(function (root) {
+    "use strict";
+
+    const FPS = 24;
+    const LANGUAGES = ["English", "Arabic", "Chinese", "French", "German", "Italian", "Japanese", "Korean", "Portuguese", "Russian", "Spanish"];
+    const VOICE_AI = "AI voice from the description";
+    const VOICE_SOURCES = ["@audio1 voice reference", "@audio2 voice reference", VOICE_AI];
+    const LOOK_TEXT = "look from the description";
+    const LOOK_SOURCES = [LOOK_TEXT, "@image1 look reference", "@image2 look reference", "@image3 look reference", "@image4 look reference"];
+    const ON_CAMERA = "on camera (lips move)";
+    const VOICE_OVER = "off-screen voice-over";
+    const SPEAKER_MODES = [ON_CAMERA, VOICE_OVER];
+    const CAMERA_MEDIUM = "steady medium shot";
+    const CAMERA_CLOSE = "steady close-up";
+    const CAMERA_PUSH = "slow push-in";
+    const CAMERA_SCENE = "as written in the scene field";
+    const CAMERAS = [CAMERA_MEDIUM, CAMERA_CLOSE, CAMERA_PUSH, CAMERA_SCENE];
+    const FORMAT_AUTO = "auto";
+    const FORMAT_REFERENCES = "references (six sections)";
+    const FORMAT_TEXT = "text only (three fields)";
+    const PROMPT_FORMATS = [FORMAT_AUTO, FORMAT_REFERENCES, FORMAT_TEXT];
+    const DEFAULT_LINE = "Good morning. Let me show you something *new* today.";
+    const DEFAULT_DELIVERY = "calm, warm and clear";
+
+    // Planning heuristics only: natural English speech runs about 2-3 words per second.
+    const WORDS_PER_SECOND = 2.5;
+    const CHARACTERS_PER_SECOND = { Chinese: 4.5, Japanese: 6.5, Korean: 5.5 };
+    const LEAD_IN_SECONDS = 0.5;
+    const TURN_PAUSE_SECONDS = 0.6;
+    const SETTLE_SECONDS = 1.0;
+    const MIN_SUGGESTED_SECONDS = 5.0;
+    const QUALITY_TESTED_SECONDS = 15.0;
+
+    // Python's whitespace (re's \s and str.strip()): U+0009-000D, 001C-0020, 0085, 00A0, 1680, 2000-200A, 2028, 2029,
+    // 202F, 205F and 3000.
+    const SPACE_CLASS = "\\t\\n\\v\\f\\r\\x1c-\\x20\\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+    const WHITESPACE = new RegExp(`[${SPACE_CLASS}]+`, "gu");
+    const EDGE_SPACE = new RegExp(`^[${SPACE_CLASS}]+|[${SPACE_CLASS}]+$`, "gu");
+    const EMPTY_MARKERS = new Set(["", "n/a", "na", "none", "-", "--"]);
+    const EMPHASIS = /\*([^*\n]+?)\*/gu;
+    const DIALOGUE_TAG = new RegExp(`</?[${SPACE_CLASS}]*d[${SPACE_CLASS}]*>`, "iu");
+    const TERMINAL = [".", "!", "?", "…", '"', "'", ")", "。", "！", "？"];
+    // Python's [^\W_]: a letter or number (str.isalnum), never the underscore.
+    const WORD = /[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu;
+    const LETTER = /[\p{L}\p{N}]/gu;
+    const OPTION_TOKEN = /^@(audio|image)(\d+)\b/u;
+    const LOWERCASE = /^\p{Lowercase}$/u;
+    // reference_gallery_nodes.py TOKEN_MATCHER / NATIVE_TOKEN_MATCHER (@image1, @audio 2, <Picture 1>, ...).
+    const TOKEN_MATCHER = /(?<![0-9A-Za-z_@])@[ \t]*(image|img|picture|pic|video|vid|audio|aud|sound)[ \t]*#?[ \t]*(\p{Nd}{1,2})(?![0-9A-Za-z])/iu;
+    const NATIVE_TOKEN_MATCHER = /<[ \t]*(image|img|picture|pic|video|vid|audio|aud|sound)[ \t]*#?[ \t]*(\p{Nd}{1,2})[ \t]*>/iu;
+
+    /** Python round(): half to even. */
+    function pyRound(value) {
+        let floor = Math.floor(value);
+        let diff = value - floor;
+        if (diff > 0.5) return floor + 1;
+        if (diff < 0.5) return floor;
+        return floor % 2 === 0 ? floor : floor + 1;
+    }
+
+    /** Python's f"{value:g}" (6 significant digits, no trailing zeros, two-digit exponent). */
+    function formatG(value) {
+        let text = Number(value).toPrecision(6);
+        let exponent = '';
+        if (text.includes('e')) {
+            [text, exponent] = text.split('e');
+            exponent = `e${exponent[0]}${exponent.slice(1).padStart(2, '0')}`;
+        }
+        if (text.includes('.')) {
+            text = text.replace(/0+$/, '').replace(/\.$/, '');
+        }
+        return text + exponent;
+    }
+
+    function pyStr(text) {
+        return text ? String(text) : '';
+    }
+
+    function strip(text) {
+        return text.replace(EDGE_SPACE, '');
+    }
+
+    function firstCharacter(text) {
+        return String.fromCodePoint(text.codePointAt(0));
+    }
+
+    function capitalize(text) {
+        if (!text) {
+            return text;
+        }
+        let first = firstCharacter(text);
+        return LOWERCASE.test(first) ? first.toUpperCase() + text.slice(first.length) : text;
+    }
+
+    /** One line of text: whitespace runs (newlines included) become single spaces. */
+    function collapse(text) {
+        return strip(pyStr(text).replace(WHITESPACE, ' '));
+    }
+
+    /** Like collapse but placeholders such as 'N/A' or 'none' count as empty. */
+    function clean(text) {
+        text = collapse(text);
+        return EMPTY_MARKERS.has(text.toLowerCase()) ? '' : text;
+    }
+
+    /** A field embedded mid-sentence: no trailing full stop, comma or semicolon. */
+    function clause(text) {
+        return clean(text).replace(/[ .,;:]+$/u, '');
+    }
+
+    /** A field used as its own sentence: capital first letter and a closing mark. */
+    function sentence(text) {
+        text = capitalize(clean(text));
+        if (!text) {
+            return '';
+        }
+        if (!TERMINAL.some(mark => text.endsWith(mark))) {
+            text += '.';
+        }
+        return text;
+    }
+
+    function quotedList(words) {
+        let quoted = words.map(word => `"${word}"`);
+        if (quoted.length <= 2) {
+            return quoted.join(' and ');
+        }
+        return quoted.slice(0, -1).join(', ') + ' and ' + quoted[quoted.length - 1];
+    }
+
+    /** Words the user wrapped in *asterisks*, in order and without duplicates. */
+    function emphasizedWords(line) {
+        let words = [];
+        for (let match of pyStr(line).matchAll(EMPHASIS)) {
+            let word = strip(match[1]);
+            if (word && !words.includes(word)) {
+                words.push(word);
+            }
+        }
+        return words;
+    }
+
+    /** Rough speaking time of one line (planning heuristic, not a measurement). */
+    function estimateSpeechSeconds(line, language = 'English') {
+        let plain = pyStr(line).replaceAll('*', '');
+        if (language in CHARACTERS_PER_SECOND) {
+            return (plain.match(LETTER) || []).length / CHARACTERS_PER_SECOND[language];
+        }
+        return (plain.match(WORD) || []).length / WORDS_PER_SECOND;
+    }
+
+    /** MiniMax H3 frame count at 24 fps, rounded up onto the 17k+5 grid (5, 22, 39, ... 124, ...). */
+    function h3FramesForSeconds(seconds) {
+        let frames = Math.max(5, pyRound(Number(seconds) * FPS));
+        return frames + (((5 - frames % 17) % 17) + 17) % 17;
+    }
+
+    function optionToken(value, options, field, kind) {
+        if (!options.includes(value)) {
+            throw new Error(`Unknown ${field} '${value}'. Choose one of: ${options.join(', ')}.`);
+        }
+        let match = OPTION_TOKEN.exec(value);
+        if (match && match[1] === kind) {
+            return `@${kind}${parseInt(match[2], 10)}`;
+        }
+        return null;
+    }
+
+    function citesGalleryFile(text) {
+        return TOKEN_MATCHER.test(text || '') || NATIVE_TOKEN_MATCHER.test(text || '');
+    }
+
+    function makeSpeaker(index, line, delivery, character, voiceSource, lookSource, speakerMode) {
+        let suffix = index === 1 ? '' : `_${index}`;
+        line = collapse(line);
+        if (DIALOGUE_TAG.test(line)) {
+            throw new Error(`line${suffix} contains a <d> tag. Type only the spoken words; the builder adds <d>[Language] ...</d> itself.`);
+        }
+        if (!SPEAKER_MODES.includes(speakerMode)) {
+            throw new Error(`Unknown speaker_mode${suffix} '${speakerMode}'. Choose one of: ${SPEAKER_MODES.join(', ')}.`);
+        }
+        return {
+            index: index,
+            id: `(S${index})`,
+            line: line,
+            delivery: clause(delivery),
+            character: clause(character),
+            voice: optionToken(voiceSource, VOICE_SOURCES, `voice_source${suffix}`, 'audio'),
+            look: optionToken(lookSource, LOOK_SOURCES, `look_source${suffix}`, 'image'),
+            voiceOver: speakerMode === VOICE_OVER,
+        };
+    }
+
+    function cameraSentence(camera, onCameraCount) {
+        if (camera === CAMERA_SCENE) {
+            return '';
+        }
+        if (camera === CAMERA_CLOSE) {
+            return [
+                'The camera holds a steady close-up.',
+                'The camera holds a steady close-up with the speaking face and mouth clearly visible.',
+                'The camera holds a steady close two-shot with both faces and mouths clearly visible.',
+            ][onCameraCount];
+        }
+        if (camera === CAMERA_PUSH) {
+            return [
+                'The camera pushes in slowly with small amplitude.',
+                'The camera pushes in slowly with small amplitude toward the speaking face.',
+                'The camera pushes in slowly with small amplitude on the two speakers, both faces clearly visible.',
+            ][onCameraCount];
+        }
+        return [
+            'The camera holds a steady medium shot at eye level.',
+            'The camera holds a steady medium shot at eye level with the speaking face clearly visible.',
+            'The camera holds a steady medium two-shot at eye level with both faces clearly visible.',
+        ][onCameraCount];
+    }
+
+    function speechSentence(speaker, language, position) {
+        let descriptors = [speaker.character, position].filter(text => text);
+        let who = `${speaker.label || speaker.role} ${speaker.id}`;
+        if (descriptors.length) {
+            who += ', ' + descriptors.join(', ') + ',';
+        }
+        let verb = speaker.voiceOver ? 'says in an off-screen voiceover' : (speaker.index === 1 ? 'says' : 'answers');
+        let voice = speaker.voice ? `, with the voice timbre of ${speaker.voice}` : '';
+        let opening = speaker.index > 1 ? 'After a short pause, ' + who : capitalize(who);
+        let text = `${opening} ${verb}${voice}: <d>[${language}] ${speaker.line}</d>`;
+        if (speaker.voiceOver && speaker.label) {
+            text += ` while ${speaker.label}'s lips remain completely closed.`;
+        }
+        let stress = emphasizedWords(speaker.line);
+        if (speaker.delivery) {
+            text += ` The line is spoken with this delivery: ${speaker.delivery}`;
+            text += stress.length ? `, with extra stress on ${quotedList(stress)}.` : '.';
+        }
+        else if (stress.length) {
+            text += ` Extra stress falls on ${quotedList(stress)}.`;
+        }
+        return text;
+    }
+
+    const DEFAULTS = {
+        line: DEFAULT_LINE, delivery: DEFAULT_DELIVERY, character: '', scene: '', sound_effects: '', language: 'English',
+        voice_source: VOICE_AI, look_source: LOOK_TEXT, speaker_mode: ON_CAMERA, line_2: '', delivery_2: '', character_2: '',
+        voice_source_2: VOICE_AI, look_source_2: LOOK_TEXT, speaker_mode_2: ON_CAMERA, camera: CAMERA_MEDIUM,
+        prompt_format: FORMAT_AUTO, extra_prompt: '',
+    };
+
+    /** Same arguments (snake_case) as the Python build_dialogue_prompt; returns { prompt, preview, suggestedSeconds }. */
+    function buildDialoguePrompt(options = {}) {
+        let o = { ...DEFAULTS };
+        for (let [key, value] of Object.entries(options)) {
+            if (value !== undefined) {
+                o[key] = value;
+            }
+        }
+        if (!LANGUAGES.includes(o.language)) {
+            throw new Error(`Unknown language '${o.language}'. Choose one of: ${LANGUAGES.join(', ')}.`);
+        }
+        if (!CAMERAS.includes(o.camera)) {
+            throw new Error(`Unknown camera '${o.camera}'. Choose one of: ${CAMERAS.join(', ')}.`);
+        }
+        if (!PROMPT_FORMATS.includes(o.prompt_format)) {
+            throw new Error(`Unknown prompt_format '${o.prompt_format}'. Choose one of: ${PROMPT_FORMATS.join(', ')}.`);
+        }
+
+        let speakers = [makeSpeaker(1, o.line, o.delivery, o.character, o.voice_source, o.look_source, o.speaker_mode)];
+        if (!speakers[0].line) {
+            throw new Error('The line is empty. Type the words the speaker says.');
+        }
+        if (collapse(o.line_2)) {
+            speakers.push(makeSpeaker(2, o.line_2, o.delivery_2, o.character_2, o.voice_source_2, o.look_source_2, o.speaker_mode_2));
+        }
+        for (let [kind, field] of [['voice', 'voice_source'], ['look', 'look_source']]) {
+            if (speakers.length === 2 && speakers[0][kind] && speakers[0][kind] === speakers[1][kind]) {
+                throw new Error(`Both speakers use ${speakers[0][kind]} in ${field} and ${field}_2. Give each speaker a different reference, or let one of them use the description.`);
+            }
+        }
+
+        let extra = strip(pyStr(o.extra_prompt));
+        let warnings = [];
+        let cited = speakers.some(s => s.voice || s.look);
+        let references;
+        if (o.prompt_format === FORMAT_TEXT) {
+            references = false;
+            if (cited) {
+                warnings.push('Text-only format: the voice and look references are left out; the speakers come from the descriptions alone.');
+                for (let speaker of speakers) {
+                    speaker.voice = null;
+                    speaker.look = null;
+                }
+            }
+        }
+        else {
+            references = o.prompt_format === FORMAT_REFERENCES || cited || citesGalleryFile(extra);
+        }
+
+        let two = speakers.length === 2;
+        let subject = 0;
+        for (let speaker of speakers) {
+            speaker.role = two ? (speaker.index === 1 ? 'the first speaker' : 'the second speaker') : 'the speaker';
+            speaker.label = null;
+            if (references && speaker.look) {
+                subject += 1;
+                speaker.label = `<Subject ${subject}>`;
+            }
+        }
+        let onCamera = speakers.filter(s => !s.voiceOver);
+        let positions = two && onCamera.length === 2 && o.camera !== CAMERA_SCENE;
+
+        let sfx = sentence(o.sound_effects);
+        let style;
+        if (onCamera.length === 0) {
+            style = !two
+                ? 'A voice-over scene with clean, close studio audio focused on the narrated line.'
+                : 'A voice-over scene with clean, close studio audio; the two voices stay clearly distinct and the lines alternate without overlap.';
+        }
+        else if (two) {
+            style = 'A two-person dialogue scene with clean, natural production audio; each speaker keeps a clearly distinct voice and the lines alternate without overlap.';
+        }
+        else {
+            style = 'A dialogue scene with clean, natural production audio focused on the spoken line.';
+        }
+
+        let body = [];
+        let sceneSentence = sentence(o.scene);
+        if (sceneSentence) {
+            body.push(sceneSentence);
+        }
+        let camera = cameraSentence(o.camera, onCamera.length);
+        if (camera) {
+            body.push(camera);
+        }
+        for (let speaker of speakers) {
+            let position = '';
+            if (positions) {
+                position = speaker.index === 1 ? 'on the left of the frame' : 'on the right of the frame';
+            }
+            body.push(speechSentence(speaker, o.language, position));
+        }
+        let bed = sfx ? 'only the ambience continues' : 'only quiet room tone continues';
+        if (!onCamera.length) {
+            body.push(`After the last word the voice-over ends and ${bed} to the end of the clip.`);
+        }
+        else if (onCamera.length === 2) {
+            body.push(`After the last word the lips close, the jaws settle and both faces hold their final expressions; ${bed} to the end of the clip.`);
+        }
+        else {
+            body.push(`After the last word the lips close, the jaw settles and the face holds its final expression; ${bed} to the end of the clip.`);
+        }
+        // Ref2VA puts the style sentence before [Shot 1]; the text-only layout opens [Shot 1] with it.
+        let description = references ? `${style}\n\n[Shot 1] ` + body.join(' ') : `[Shot 1] ${style} ` + body.join(' ');
+        if (extra) {
+            description += '\n' + extra;
+        }
+
+        let voices = two ? 'voices' : 'voice';
+        let soundscape = sfx || (onCamera.length ? 'Quiet, natural room tone.' : 'Quiet, clean studio room tone.');
+        soundscape += ` Clean production audio keeps the ${voices} clear and close, in front of the mix.`;
+
+        let prompt;
+        if (references) {
+            let definitions = [], retention = [];
+            for (let speaker of speakers) {
+                if (speaker.label) {
+                    let lead = speaker.character ? `${speaker.label} is ${speaker.character}, whose` : `${speaker.label} is the person whose`;
+                    definitions.push(`${lead} facial identity, hair and clothing come from ${speaker.look}.`);
+                    retention.push(`${speaker.label} (appears in [Shot 1]): fully_preserved - the facial identity, hair and clothing from ${speaker.look} stay consistent while the expression and mouth follow the performance.`);
+                }
+            }
+            for (let speaker of speakers) {
+                if (!speaker.voice) {
+                    continue;
+                }
+                let target = `${speaker.label || speaker.role} ${speaker.id}`;
+                if (!speaker.label && speaker.character) {
+                    target += `, ${speaker.character}`;
+                }
+                let owner = `${speaker.label || speaker.role}'s`;
+                if (speaker.delivery) {
+                    definitions.push(`${speaker.voice} is the voice-timbre reference for ${target}; its original signal and words are not copied, and the delivery follows the written direction.`);
+                    retention.push(`${speaker.voice}: reference - its vocal timbre guides ${owner} newly generated speech with a new delivery, without copying the source signal or words.`);
+                }
+                else {
+                    definitions.push(`${speaker.voice} is the voice-timbre and delivery reference for ${target}; its original signal and words are not copied.`);
+                    retention.push(`${speaker.voice}: reference - its vocal timbre and delivery guide ${owner} newly generated speech without copying the source signal or words.`);
+                }
+            }
+            let tasks = [];
+            if (speakers.some(s => s.label)) {
+                tasks.push('reference generation');
+            }
+            if (speakers.some(s => s.voice)) {
+                tasks.push('audio reference');
+            }
+            if (!tasks.length) {
+                tasks.push('reference generation');
+            }
+            let summary;
+            if (two) {
+                summary = 'A two-person dialogue scene in which two speakers exchange one line each, every voice stable and clearly distinct.';
+            }
+            else if (onCamera.length) {
+                summary = 'A dialogue scene in which one speaker says a single line with clear, natural delivery.';
+            }
+            else {
+                summary = 'A scene carried by one off-screen voice-over line with clear, natural delivery.';
+            }
+            prompt = [
+                'subject_definitions:',
+                definitions.join('\n') || 'N/A',
+                '',
+                'summary:',
+                `[${tasks.join(' + ')}] ${summary}`,
+                '',
+                'retention_analysis:',
+                retention.join('\n') || 'N/A',
+                '',
+                'detailed_description:',
+                description,
+                '',
+                'overall_soundscape:',
+                soundscape,
+                '',
+                'non_diegetic_music:',
+                'N/A',
+            ].join('\n');
+        }
+        else {
+            prompt = [
+                `integrated_multimodal_description: ${description}`,
+                '',
+                `overall_soundscape: ${soundscape}`,
+                '',
+                'non_diegetic_music: N/A',
+            ].join('\n');
+        }
+
+        let speech = speakers.map(s => estimateSpeechSeconds(s.line, o.language));
+        let planned = LEAD_IN_SECONDS + speech.reduce((a, b) => a + b, 0) + TURN_PAUSE_SECONDS * (speakers.length - 1) + SETTLE_SECONDS;
+        let suggested = Math.max(MIN_SUGGESTED_SECONDS, Math.ceil(planned * 2.0) / 2.0);
+        if (suggested > QUALITY_TESTED_SECONDS) {
+            warnings.push(`About ${formatG(suggested)} s is longer than the quality-tested 15 s: generate the lines as separate takes and join them with the Dialogue Track Builder.`);
+        }
+
+        let preview = [
+            'Format: ' + (references ? 'six Ref2VA sections (the prompt cites gallery files)' : 'three text-only fields (no gallery file cited)'),
+        ];
+        speakers.forEach((speaker, i) => {
+            preview.push(`Speaker ${speaker.index} ${speaker.id}: ${speaker.voiceOver ? 'off-screen voice-over' : 'on camera'}; `
+                + `voice ${speaker.voice || 'from the description (AI)'}; look ${speaker.look || 'from the description'}; about ${speech[i].toFixed(1)} s of speech.`);
+        });
+        preview.push(`Suggested length: ${formatG(suggested)} s = ${h3FramesForSeconds(suggested)} frames at 24 fps (too long and the speaker fills the time, too short and the line is rushed).`);
+        if (references) {
+            preview.push('Gallery tokens: @audioN is the Nth audio card and @imageN the Nth image card; the gallery adapters turn them into <Audio n> / <Picture n> (audio numbers move up by one for each reference video with sound). Files in the gallery that the prompt does not cite still condition the run.');
+        }
+        for (let text of warnings) {
+            preview.push(`Note: ${text}`);
+        }
+        return { prompt: prompt, preview: preview.join('\n'), suggestedSeconds: suggested };
+    }
+
+    root.SECoursesMiniMaxH3Dialogue = {
+        buildDialoguePrompt, h3FramesForSeconds, estimateSpeechSeconds, emphasizedWords, formatG,
+        LANGUAGES, VOICE_SOURCES, LOOK_SOURCES, SPEAKER_MODES, CAMERAS, PROMPT_FORMATS, DEFAULTS,
+    };
+})(typeof globalThis !== 'undefined' ? globalThis : window);
+// END SECoursesMiniMaxH3Dialogue builder
+
+/** The "Dialogue" form beside the prompt: the fields of the ComfyUI Dialogue Line Builder node, a live preview of the exact
+ * prompt, and a button that writes it into the prompt box (optionally with the suggested length in frames). */
+class MiniMaxH3DialoguePopup {
+    static lastValues = null;
+
+    static tips = {
+        line: "The exact words of the first speaker, kept word for word inside <d>[Language] ...</d>. Wrap a word in *asterisks* to stress it, eg 'I said *now*, not later.' Example ad line: 'Fresh roast. Ready *before* you are.'",
+        delivery: "How the line is spoken, eg 'slow, gravelly and tired' or 'bright and confident, a smile in the voice, slows down on the last word'. With an AI voice, describe the voice here too (pitch, age, accent). Empty = left out.",
+        character: "Optional: who speaks, eg 'a man in his fifties with a grey beard and a worn leather jacket'. Helps the voice and the acting fit the person. Empty = left out.",
+        scene: "Optional: where it happens, the look of the film and what the speakers do, eg 'Two men wait at a rain-soaked bus stop at night, lit by a flickering street lamp.' Context gives livelier line reads. Empty = left out.",
+        sound_effects: "Optional ambience and sounds, eg 'steady rain on the shelter roof, a distant car passing'. Empty = quiet room tone.",
+        language: 'Language of the spoken lines (the languages MiniMax H3 documents as stable). The rest of the prompt stays in English.',
+        voice_source: "Whose voice speaks. '@audio1 voice reference' uses the first audio attachment for the voice timbre only (its words are not copied); '@audio2' the second. 'AI voice from the description' lets the model create the voice from the character and delivery fields. Two voices bind reliably in one clip; keep it to two.",
+        look_source: "Optional face and clothing for this speaker from an attached image (eg '@image1 look reference' = the first image), for video with lip sync. Leave 'look from the description' for audio-only takes.",
+        speaker_mode: "'on camera (lips move)' for a visible speaker whose lips are synced. 'off-screen voice-over' for a narrator who is heard but not seen speaking (ad voice-overs).",
+        line_2: "Optional answer of a second speaker, eg 'And go where? This is *home*.' Leave empty for a single speaker.",
+        delivery_2: 'How the second speaker says the answer.',
+        character_2: "Optional: who the second speaker is, eg 'a young man in a dark hoodie'.",
+        camera: "Framing for video. Two on-camera speakers are placed left (first) and right (second) so each voice lands on the right face. Choose 'as written in the scene field' to describe the camera yourself.",
+        prompt_format: 'auto: the six reference sections when the prompt cites an attachment (@audio / @image), else the three text-only fields.',
+        extra_prompt: "Optional text added at the end of the scene description, before the sound sections (eg a lighting note or a further shot). '@' attachment tokens work here.",
+    };
+
+    constructor(onWrite) {
+        if (MiniMaxH3DialoguePopup.active) {
+            MiniMaxH3DialoguePopup.active.close();
+        }
+        MiniMaxH3DialoguePopup.active = this;
+        this.onWrite = onWrite;
+        this.inputs = {};
+        this.result = null;
+        this.build();
+        this.refresh();
+    }
+
+    /** The frame-count parameter the clip length goes to: Video Frames in the Image To Video flow, else Text2Video Frames. */
+    static framesInput() {
+        if (typeof minimaxH3VideoModelSelected === 'function' && minimaxH3VideoModelSelected()) {
+            let video = document.getElementById('input_videoframes');
+            if (video) {
+                return { input: video, label: 'Video Frames' };
+            }
+        }
+        let text = document.getElementById('input_textvideoframes');
+        return text ? { input: text, label: 'Text2Video Frames' } : null;
+    }
+
+    field(key, label, kind, choices = null) {
+        let wrap = createDiv(null, `minimax-h3-dialogue-field minimax-h3-dialogue-field-${kind}`);
+        let caption = document.createElement('label');
+        caption.className = 'minimax-h3-dialogue-label';
+        caption.textContent = label;
+        caption.title = MiniMaxH3DialoguePopup.tips[key] || '';
+        let input;
+        if (kind === 'select') {
+            input = document.createElement('select');
+            for (let choice of choices) {
+                let option = document.createElement('option');
+                option.value = choice;
+                option.textContent = choice;
+                input.appendChild(option);
+            }
+        }
+        else if (kind === 'area') {
+            input = document.createElement('textarea');
+            input.rows = 2;
+        }
+        else {
+            input = document.createElement('input');
+            input.type = 'text';
+        }
+        input.className = 'minimax-h3-dialogue-input';
+        input.title = caption.title;
+        let saved = MiniMaxH3DialoguePopup.lastValues;
+        input.value = saved && key in saved ? saved[key] : SECoursesMiniMaxH3Dialogue.DEFAULTS[key];
+        input.addEventListener('input', () => this.refresh());
+        input.addEventListener('change', () => this.refresh());
+        caption.appendChild(input);
+        wrap.appendChild(caption);
+        this.inputs[key] = input;
+        return wrap;
+    }
+
+    build() {
+        let D = SECoursesMiniMaxH3Dialogue;
+        this.modal = createDiv(null, 'secourses-trim-modal minimax-h3-dialogue-modal');
+        let panel = createDiv(null, 'secourses-trim-panel minimax-h3-dialogue-panel');
+
+        let head = createDiv(null, 'secourses-trim-head');
+        let title = createSpan(null, 'secourses-trim-title');
+        title.textContent = '💬 MiniMax H3 Dialogue';
+        let note = createSpan(null, 'secourses-trim-filename');
+        note.textContent = 'Writes the spoken line(s) as a complete MiniMax H3 prompt';
+        let close = document.createElement('button');
+        close.type = 'button';
+        close.className = 'secourses-trim-close';
+        close.innerHTML = '&times;';
+        close.title = 'Close without writing';
+        close.addEventListener('click', () => this.close());
+        head.append(title, note, close);
+
+        let first = createDiv(null, 'minimax-h3-dialogue-grid');
+        first.append(
+            this.field('line', 'Line', 'area'),
+            this.field('delivery', 'Delivery', 'text'),
+            this.field('character', 'Character', 'text'),
+            this.field('voice_source', 'Voice source', 'select', D.VOICE_SOURCES),
+            this.field('look_source', 'Look source', 'select', D.LOOK_SOURCES),
+            this.field('speaker_mode', 'Speaker mode', 'select', D.SPEAKER_MODES),
+        );
+        let scene = createDiv(null, 'minimax-h3-dialogue-grid');
+        scene.append(
+            this.field('scene', 'Scene', 'area'),
+            this.field('sound_effects', 'Sound effects', 'text'),
+            this.field('language', 'Language', 'select', D.LANGUAGES),
+            this.field('camera', 'Camera', 'select', D.CAMERAS),
+        );
+        let second = document.createElement('details');
+        second.className = 'minimax-h3-dialogue-section';
+        let secondSummary = document.createElement('summary');
+        secondSummary.textContent = 'Second speaker (optional)';
+        let secondGrid = createDiv(null, 'minimax-h3-dialogue-grid');
+        secondGrid.append(
+            this.field('line_2', 'Line 2', 'area'),
+            this.field('delivery_2', 'Delivery 2', 'text'),
+            this.field('character_2', 'Character 2', 'text'),
+            this.field('voice_source_2', 'Voice source 2', 'select', D.VOICE_SOURCES),
+            this.field('look_source_2', 'Look source 2', 'select', D.LOOK_SOURCES),
+            this.field('speaker_mode_2', 'Speaker mode 2', 'select', D.SPEAKER_MODES),
+        );
+        second.append(secondSummary, secondGrid);
+        second.open = Boolean(this.inputs.line_2.value.trim());
+        let advanced = document.createElement('details');
+        advanced.className = 'minimax-h3-dialogue-section';
+        let advancedSummary = document.createElement('summary');
+        advancedSummary.textContent = 'Prompt format and extra text';
+        let advancedGrid = createDiv(null, 'minimax-h3-dialogue-grid');
+        advancedGrid.append(
+            this.field('prompt_format', 'Prompt format', 'select', D.PROMPT_FORMATS),
+            this.field('extra_prompt', 'Extra prompt', 'area'),
+        );
+        advanced.append(advancedSummary, advancedGrid);
+
+        this.output = document.createElement('textarea');
+        this.output.className = 'minimax-h3-dialogue-output';
+        this.output.readOnly = true;
+        this.output.rows = 9;
+        this.output.title = 'The exact prompt that is written into the prompt box.';
+        this.previewText = createDiv(null, 'minimax-h3-dialogue-preview');
+
+        let actions = createDiv(null, 'secourses-trim-actions');
+        let framesLabel = document.createElement('label');
+        framesLabel.className = 'secourses-trim-label';
+        this.setFrames = document.createElement('input');
+        this.setFrames.type = 'checkbox';
+        this.setFrames.checked = MiniMaxH3DialoguePopup.lastValues?.set_frames ?? true;
+        this.framesText = createSpan(null, '');
+        framesLabel.append(this.setFrames, this.framesText);
+        let write = document.createElement('button');
+        write.type = 'button';
+        write.className = 'basic-button secourses-trim-add';
+        write.textContent = 'Write To Prompt';
+        write.title = 'Replace the prompt with the text shown above';
+        write.addEventListener('click', () => this.write());
+        this.writeButton = write;
+        let cancel = document.createElement('button');
+        cancel.type = 'button';
+        cancel.className = 'basic-button';
+        cancel.textContent = 'Cancel';
+        cancel.addEventListener('click', () => this.close());
+        actions.append(framesLabel, write, cancel);
+
+        panel.append(head, first, scene, second, advanced, this.output, this.previewText, actions);
+        this.modal.appendChild(panel);
+        this.modal.addEventListener('mousedown', (event) => {
+            if (event.target === this.modal) {
+                this.close();
+            }
+        });
+        this.keyHandler = (event) => {
+            if (event.key === 'Escape') {
+                this.close();
+            }
+        };
+        document.addEventListener('keydown', this.keyHandler);
+        document.body.appendChild(this.modal);
+        this.inputs.line.focus();
+    }
+
+    values() {
+        let values = {};
+        for (let [key, input] of Object.entries(this.inputs)) {
+            values[key] = input.value;
+        }
+        return values;
+    }
+
+    refresh() {
+        try {
+            this.result = SECoursesMiniMaxH3Dialogue.buildDialoguePrompt(this.values());
+            this.output.value = this.result.prompt;
+            this.previewText.textContent = this.result.preview;
+            this.previewText.classList.remove('minimax-h3-dialogue-error');
+            this.writeButton.disabled = false;
+        }
+        catch (error) {
+            this.result = null;
+            this.output.value = '';
+            this.previewText.textContent = `${error?.message || error}`;
+            this.previewText.classList.add('minimax-h3-dialogue-error');
+            this.writeButton.disabled = true;
+        }
+        let target = MiniMaxH3DialoguePopup.framesInput();
+        if (this.result && target) {
+            let frames = SECoursesMiniMaxH3Dialogue.h3FramesForSeconds(this.result.suggestedSeconds);
+            this.framesText.textContent = `Also set ${target.label} to ${frames} (${SECoursesMiniMaxH3Dialogue.formatG(this.result.suggestedSeconds)} s, the suggested length)`;
+            this.setFrames.disabled = false;
+        }
+        else {
+            this.framesText.textContent = target ? `Also set ${target.label} to the suggested length` : 'No frame count parameter is shown for this model';
+            this.setFrames.disabled = !target;
+        }
+    }
+
+    write() {
+        if (!this.result) {
+            return;
+        }
+        MiniMaxH3DialoguePopup.lastValues = { ...this.values(), set_frames: this.setFrames.checked };
+        let frames = null;
+        let target = MiniMaxH3DialoguePopup.framesInput();
+        if (target && this.setFrames.checked) {
+            frames = SECoursesMiniMaxH3Dialogue.h3FramesForSeconds(this.result.suggestedSeconds);
+        }
+        this.onWrite(this.result.prompt, frames, target?.input);
+        this.close();
+    }
+
+    close() {
+        document.removeEventListener('keydown', this.keyHandler);
+        this.modal?.remove();
+        if (MiniMaxH3DialoguePopup.active === this) {
+            MiniMaxH3DialoguePopup.active = null;
+        }
+    }
 }

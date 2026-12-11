@@ -624,16 +624,228 @@ class SwarmInitVideoContinuationSave:
         return time.time()
 
 
+def _grid_indices(times, count: int, fps: float, window_start: float) -> list[int]:
+    """For each point of the fps grid that starts at window_start, the index of the nearest earlier frame."""
+    indices = []
+    j = 0
+    for k in range(count):
+        target = window_start + k / fps + 1e-6
+        while j + 1 < len(times) and times[j + 1] <= target:
+            j += 1
+        indices.append(j)
+    return indices
+
+
+def _frame_to_rgb(frame) -> np.ndarray:
+    image = frame.to_ndarray(format="rgb24")
+    rotation = getattr(frame, "rotation", 0) or 0
+    if rotation:
+        image = np.rot90(image, k=int(round(rotation // 90)), axes=(0, 1))
+    return np.ascontiguousarray(image)
+
+
+def _decode_grid_frames_attempt(source, start_time: float, end_time: float | None, seek_time: float, context_frames: int, fps: float):
+    """Decode from seek_time and keep only the frames the final grid window can use. Returns (window_start, images) or None."""
+    if hasattr(source, "seek"):
+        source.seek(0)
+    span = (context_frames - 1) / fps
+    with av.open(source, mode="r") as container:
+        if not container.streams.video:
+            raise ValueError("The Init Image video has no video stream.")
+        stream = container.streams.video[0]
+        frame_step = 1.0 / float(stream.average_rate) if stream.average_rate else 1.0 / fps
+        if seek_time > 0 and stream.time_base is not None:
+            container.seek(max(0, int(seek_time / stream.time_base)), stream=stream, backward=True, any_frame=False)
+        kept = deque()
+        reached_end = False
+        for packet in container.demux(stream):
+            try:
+                frames = packet.decode()
+            except av.error.FFmpegError:
+                continue
+            for frame in frames:
+                if frame.pts is not None and stream.time_base is not None:
+                    frame_time = float(frame.pts * stream.time_base)
+                else:
+                    frame_time = kept[-1][0] + frame_step if kept else start_time
+                if frame_time + 1e-9 < start_time:
+                    continue
+                if end_time is not None and frame_time >= end_time:
+                    reached_end = True
+                    break
+                kept.append((frame_time, frame))
+                # a frame is no longer needed once a later frame is still at or before the window start
+                while len(kept) >= 2 and kept[1][0] <= frame_time - span + 1e-6:
+                    kept.popleft()
+            if reached_end:
+                break
+        if not kept:
+            return None
+        times = [t for t, _ in kept]
+        window_start = max(start_time, times[-1] - span)
+        if seek_time > start_time and times[0] > window_start + 1e-6:
+            return None
+        indices = _grid_indices(times, context_frames, fps, window_start)
+        converted = {index: _frame_to_rgb(kept[index][1]) for index in sorted(set(indices))}
+        return window_start, np.stack([converted[index] for index in indices], axis=0)
+
+
+def _audio_samples_to_float(frame) -> np.ndarray:
+    data = frame.to_ndarray()
+    if data.dtype.kind == "u":
+        half = float(2 ** (8 * data.dtype.itemsize - 1))
+        data = (data.astype(np.float32) - half) / half
+    elif data.dtype.kind == "i":
+        data = data.astype(np.float32) / float(2 ** (8 * data.dtype.itemsize - 1))
+    else:
+        data = data.astype(np.float32, copy=False)
+    channels = len(frame.layout.channels)
+    return data.reshape(channels, -1) if frame.format.is_planar else data.reshape(-1, channels).T
+
+
+def _decode_audio_window(source, window_start: float, window: float):
+    """The soundtrack between window_start and window_start + window (silence before the first sample), or None."""
+    try:
+        if hasattr(source, "seek"):
+            source.seek(0)
+        with av.open(source, mode="r") as container:
+            streams = [s for s in reversed(container.streams.audio) if s.codec_context is not None]
+            if not streams:
+                return None
+            stream = streams[0]
+            sample_rate = int(getattr(stream, "rate", None) or getattr(stream.codec_context, "sample_rate", None) or 0)
+            if sample_rate <= 0:
+                return None
+            seek_to = max(0.0, window_start - 1.0)
+            if seek_to > 0 and stream.time_base is not None:
+                container.seek(max(0, int(seek_to / stream.time_base)), stream=stream, backward=True, any_frame=False)
+            chunks, first_time, collected = [], None, 0
+            for frame in container.decode(stream):
+                samples = _audio_samples_to_float(frame)
+                if first_time is None:
+                    first_time = float(frame.pts * stream.time_base) if frame.pts is not None and stream.time_base is not None else 0.0
+                chunks.append(samples)
+                collected += samples.shape[1]
+                if first_time + collected / sample_rate >= window_start + window + 0.1:
+                    break
+            if not chunks:
+                return None
+            wave = np.concatenate(chunks, axis=1)
+            offset = int(round((window_start - first_time) * sample_rate))
+            if offset < 0:
+                wave = np.concatenate([np.zeros((wave.shape[0], -offset), dtype=np.float32), wave], axis=1)
+                offset = 0
+            wave = wave[:, offset:offset + int(round(window * sample_rate))]
+            if wave.shape[1] == 0:
+                return None
+            return {"waveform": torch.from_numpy(np.ascontiguousarray(wave)).unsqueeze(0), "sample_rate": sample_rate}
+    except Exception as error:  # a broken soundtrack never blocks the video context
+        print(f"[SwarmInitVideoContextOnGrid] Could not read the context soundtrack: {error}", flush=True)
+        return None
+
+
+def _components_context_on_grid(video, context_frames: int, fps: float):
+    components = video.get_components()
+    images = components.images
+    if images.shape[0] < 1:
+        raise ValueError("The Init Image video has no frames.")
+    source_fps = float(components.frame_rate) if components.frame_rate else fps
+    times = [index / source_fps for index in range(images.shape[0])]
+    window_start = max(0.0, times[-1] - (context_frames - 1) / fps)
+    indices = _grid_indices(times, context_frames, fps, window_start)
+    picked = images[indices].contiguous()
+    audio = None
+    source_audio = getattr(components, "audio", None)
+    if source_audio is not None and source_audio.get("waveform") is not None:
+        sample_rate = int(source_audio["sample_rate"])
+        start = int(round(window_start * sample_rate))
+        waveform = source_audio["waveform"][..., start:start + int(round(context_frames / fps * sample_rate))]
+        if waveform.shape[-1] > 0:
+            audio = {"waveform": waveform.contiguous(), "sample_rate": sample_rate}
+    return picked, audio
+
+
+def _decode_context_on_grid(video, context_frames: int, fps: float):
+    """The final context frames sampled on the fps time grid (nearest earlier source frame), plus the soundtrack of that window."""
+    context_frames = int(context_frames)
+    if context_frames not in (1, 5, 22, 39, 56):
+        raise ValueError("Context frames must be 1, 5, 22, 39, or 56.")
+    if not _finite_positive(fps):
+        raise ValueError(f"The context frame rate must be positive, got {fps}.")
+    fps = float(fps)
+    source = _get_stream_source(video)
+    if source is None:
+        return _components_context_on_grid(video, context_frames, fps)
+
+    start_time, trim_duration = _active_trim_window(video)
+    end_time = start_time + trim_duration if trim_duration is not None else None
+    if end_time is None:
+        get_duration = getattr(video, "get_duration", None)
+        if callable(get_duration):
+            try:
+                duration = float(get_duration())
+                if _finite_positive(duration):
+                    end_time = start_time + duration
+            except (av.error.FFmpegError, OSError, TypeError, ValueError):
+                pass
+
+    seek_time = start_time
+    if end_time is not None:
+        seek_time = max(start_time, end_time - max(30.0, context_frames / fps + 2.0))
+    try:
+        result = _decode_grid_frames_attempt(source, start_time, end_time, seek_time, context_frames, fps)
+    except (av.error.FFmpegError, OSError, ValueError):
+        result = None
+    if result is None and seek_time > start_time:
+        result = _decode_grid_frames_attempt(source, start_time, end_time, start_time, context_frames, fps)
+    if result is None:
+        raise ValueError("The Init Image video has no decodable frames.")
+    window_start, images = result
+    audio = _decode_audio_window(source, window_start, context_frames / fps)
+    if hasattr(source, "seek"):
+        source.seek(0)
+    return torch.from_numpy(images).to(dtype=torch.float32).div_(255.0), audio
+
+
+class SwarmInitVideoContextOnGrid:
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "video": ("VIDEO",),
+            },
+            "optional": {
+                "context_frames": ("INT", {"default": 5, "min": 1, "max": 56}),
+                "fps": ("FLOAT", {"default": 24.0, "min": 1.0, "max": 240.0, "step": 0.001}),
+            },
+        }
+
+    RETURN_TYPES = ("IMAGE", "AUDIO")
+    RETURN_NAMES = ("context_frames", "context_audio")
+    FUNCTION = "extract"
+    CATEGORY = "SwarmUI/video"
+    DESCRIPTION = (
+        "Extracts the final video frames sampled on the generation's frame-rate grid (sources at 25/30/60 FPS keep their real "
+        "speed), plus the soundtrack of the same window (None when the video has no sound)."
+    )
+
+    @torch.inference_mode()
+    def extract(self, video, context_frames=5, fps=24.0):
+        return _decode_context_on_grid(video, int(context_frames), float(fps))
+
+
 NODE_CLASS_MAPPINGS = {
     "SwarmInitVideoLastFrame": SwarmInitVideoLastFrame,
     "SwarmInitVideoPrependSourceSilence": SwarmInitVideoPrependSourceSilence,
     "SwarmInitVideoContinuationSave": SwarmInitVideoContinuationSave,
+    "SwarmInitVideoContextOnGrid": SwarmInitVideoContextOnGrid,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
     "SwarmInitVideoLastFrame": "Swarm Init Video Last Frames",
     "SwarmInitVideoPrependSourceSilence": "Swarm Init Video Prepend Source Silence",
     "SwarmInitVideoContinuationSave": "Swarm Init Video Continuation Save",
+    "SwarmInitVideoContextOnGrid": "Swarm Init Video Context On 24 FPS Grid (frames + audio)",
 }
 
 __all__ = ["NODE_CLASS_MAPPINGS", "NODE_DISPLAY_NAME_MAPPINGS"]
