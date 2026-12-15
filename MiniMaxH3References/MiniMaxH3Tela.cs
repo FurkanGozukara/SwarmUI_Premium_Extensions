@@ -41,7 +41,7 @@ public partial class MiniMaxH3ReferencesExtension
         // Directly below the other MiniMax H3 engine options at the bottom of Core Parameters (Low VRAM 20, Video Decoder 20.2).
         TelaEnabled = T2IParamTypes.Register<bool>(new("MiniMax H3 Use Tela Engine",
             "Render this MiniMax H3 generation on the Tela C++/CUDA engine instead of ComfyUI's PyTorch path. ComfyUI then loads no MiniMax H3 model: Tela keeps its own server warm on the GPU, so the next generation with the same model, LoRAs and schedule starts at once.\n"
-            + "Works with text to video, Image To Video (the init image is the first frame, an end image the last frame), MiniMax H3 References (images, videos and audio files), Init Audio lip sync, Audio Only and MiniMax H3 Image. FastH3 Omni checkpoints stay on ComfyUI. The mouth pass, frame interpolation and saving run on Tela's frames as usual.\n"
+            + "Works with text to video, Image To Video (the init image is the first frame, an end image the last frame), MiniMax H3 References (images and audio files), Init Audio lip sync, Audio Only and MiniMax H3 Image. Reference videos and FastH3 Omni checkpoints stay on ComfyUI. The mouth pass, frame interpolation and saving run on Tela's frames as usual.\n"
             + "Needs the Qwen3-VL INT8 ConvRot text encoder (qwen3vl_32b_minimax_h3_int8_convrot) from the MiniMax H3 bundle of the model downloader; the video VAE is the INT8 ConvRot one the ComfyUI path uses (the FP16 video VAE is optional). Tela installs itself on first use (about 500 to 630 MB, once), in the build that matches your NVIDIA driver (CUDA 13 or CUDA 12.8); it brings its own CUDA files, so the CUDA version installed on the PC does not matter.\n"
             + "Off (default) keeps the normal ComfyUI path.",
             "false", IgnoreIf: "false", FeatureFlag: TelaFeatureId, Group: T2IParamTypes.GroupCore, OrderPriority: 20.3, ChangeWeight: 2));
@@ -410,6 +410,13 @@ public partial class MiniMaxH3ReferencesExtension
         {
             throw new TelaNativeKept("the positive prompt chain");
         }
+        // Tela takes a reference video as the clip to render again: with one about as long as the output it repeats that video
+        // almost as it is (34 dB PSNR to it, ComfyUI 15 dB with the prompt's new scene; CLI A/B 2026-12-15, Tela 0.4.7 and 0.5.21,
+        // one and two videos), so reference videos keep ComfyUI's result.
+        if (plan.RefVideos.Count > 0)
+        {
+            throw new TelaNativeKept($"{plan.RefVideos.Count} reference video(s) (Tela renders a reference video about as long as the output almost as it is instead of using it as a reference)");
+        }
         if (plan.Cfg > 1)
         {
             (_, JObject negative, string negClass, _) = TelaNode(g, s["negative"]);
@@ -695,27 +702,6 @@ public partial class MiniMaxH3ReferencesExtension
         {
             AddReference("image", plan.RefImages[i], sizes?[i]);
         }
-        JArray guideVideo = null;
-        foreach ((JArray frames, JToken fps, JArray soundtrack) in plan.RefVideos)
-        {
-            // each reference video's prepared frames (trimmed, resampled, sized like the native path) and soundtrack as a VIDEO
-            JObject videoInputs = new() { ["images"] = frames, ["fps"] = fps ?? 24.0 };
-            if (soundtrack is not null)
-            {
-                videoInputs["audio"] = soundtrack;
-            }
-            JArray video = WorkflowGenerator.NodePath(g.CreateNode("CreateVideo", videoInputs), 0);
-            if (plan.ForcedAudio is not null && plan.RefVideos.Count == 1)
-            {
-                // as SECoursesTelaH3's guide video, the locked soundtrack is named to Tela explicitly instead of the video's own;
-                // with several videos SECoursesTelaH3 gives it to Tela as one more audio file
-                guideVideo = video;
-            }
-            else
-            {
-                AddReference("video", video, "");
-            }
-        }
         foreach (JArray audio in plan.RefAudios)
         {
             AddReference("audio", audio, "");
@@ -770,10 +756,6 @@ public partial class MiniMaxH3ReferencesExtension
         if (references is not null)
         {
             inputs["tela_refs"] = WorkflowGenerator.NodePath(references, 0);
-        }
-        if (guideVideo is not null)
-        {
-            inputs["guide_video"] = guideVideo;
         }
         string tela = g.CreateNode("SECoursesTelaH3", inputs);
 
@@ -880,7 +862,7 @@ public partial class MiniMaxH3ReferencesExtension
         string summary = $"Tela {(spark ? "Spark" : "dense")} | {plan.Checkpoint.Replace('\\', '/').AfterLast('/')} | {(plan.Image ? "image" : "video")} "
             + $"| {sampler}, {(knots.Length > 0 ? $"{plan.Steps} steps {plan.Scheduler} ({knots})" : "Tela schedule")}, shift {shift}, CFG {cfg.ToString("0.##", CultureInfo.InvariantCulture)} "
             + $"| LoRAs: {(loraLines.Length > 0 ? loraLines.Replace("\n", ", ") : "none")} "
-            + $"| {(plan.FirstFrame is not null ? "first frame, " : "")}{(plan.LastFrame is not null ? "last frame, " : "")}{plan.RefImages.Count} image ref(s){(sizes is not null ? $" ({string.Join(", ", sizes)})" : "")}, {plan.RefVideos.Count} video ref(s), {plan.RefAudios.Count} audio ref(s), audio {(plan.ForcedAudio is not null ? "forced" : "generated")}"
+            + $"| {(plan.FirstFrame is not null ? "first frame, " : "")}{(plan.LastFrame is not null ? "last frame, " : "")}{plan.RefImages.Count} image ref(s){(sizes is not null ? $" ({string.Join(", ", sizes)})" : "")}, {plan.RefAudios.Count} audio ref(s), audio {(plan.ForcedAudio is not null ? "forced" : "generated")}"
             + (plan.Notes.Count > 0 ? $" | notes: {string.Join("; ", plan.Notes)}" : "");
         Logs.Info($"MiniMax H3 Use Tela Engine: native sampler {plan.Sampler} replaced by SECoursesTelaH3 node {tela}; {removed} native node(s) removed{(loadersLeft.Count > 0 ? $"; loaders still used by other parts of the workflow: {string.Join(", ", loadersLeft)}" : "")}. {summary}");
         return summary;

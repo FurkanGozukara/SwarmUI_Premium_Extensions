@@ -3,11 +3,10 @@
 Furkan Gozukara's SwarmUI integration for the official ComfyUI MiniMax H3
 `MiniMaxH3ReferenceToVideo` node.
 
-## Tela 0.5.21 (1.29.0)
+## Tela 0.5.21 (1.29.0, 1.29.1)
 
 The Tela engine is now 0.5.21 (updated SECoursesAudioTools nodes). With **MiniMax H3 Use Tela Engine** on:
 
-- **Several reference videos** (`<Video 1>`, `<Video 2>`, ...), each with its own soundtrack, as on the ComfyUI path.
 - **Samplers:** res_multistep (SwarmUI's MiniMax H3 default), res_2s, euler_ancestral, er_sde, dpmpp_2m, dpmpp_2m_sde and
   dpmpp_3m_sde now run as themselves on Tela (their `_gpu` variants as the plain sampler); until now every sampler but
   Euler and LCM ran as Euler.
@@ -15,6 +14,10 @@ The Tela engine is now 0.5.21 (updated SECoursesAudioTools nodes). With **MiniMa
   own CUDA files, so the CUDA toolkit installed on the PC does not matter.
 - FastH3 Omni checkpoints still run on ComfyUI: Tela 0.5.21 loads them, but in blind A/B tests it rendered them below
   ComfyUI's quality (teeth, lip motion, texture), while MiniMax H3 itself stayed close.
+- **1.29.1:** generations with reference videos run on ComfyUI. Tela takes a reference video as the clip to render
+  again: with one about as long as the output it repeats that video almost as it is instead of building the prompt's new
+  scene from it (Tela 0.4.7 and 0.5.21, one and two videos; ComfyUI makes the new scene). 1.29.0 sent several videos to
+  Tela and 1.28.0 sent one.
 
 ## Dialogue helper (1.28.0)
 
@@ -106,8 +109,8 @@ Tela keeps one warm server on the GPU, so the next generation with the same mode
   models are unloaded), free VRAM (reloads in under a second) or stop server.
 
 Works with text to video, Image To Video (Init Image as the first frame, Video End Image as the last), MiniMax H3
-References (up to nine images at the same reference sizes as the ComfyUI path, videos with their soundtracks (several
-since 1.29.0), and audio files, in the same `<Picture N>` / `<Video N>` / `<Audio N>` order), Init Audio lip sync (Match Duration on or off) and
+References (up to nine images at the same reference sizes as the ComfyUI path and audio files, in the same `<Picture N>` /
+`<Audio N>` order; reference videos run on ComfyUI since 1.29.1), Init Audio lip sync (Match Duration on or off) and
 the core's Video Audio Input, Audio Only (the audio is taken from Tela's video file), and MiniMax H3 Image models (one
 still, with the MiniMax H3 Image enhancer, Auto size and prompt images). The mouth pass, frame interpolation and saving
 run on Tela's frames as usual.
@@ -121,7 +124,7 @@ budget and decoder.
 Not available on Tela, with a message asking to turn one of them off: Genjutsu, RefMods and the RefMod Builder, Long Lip
 Sync (with Init Audio Match Duration Tela renders the whole audio in one generation and windows it by itself when the GPU
 needs it), Video Face Inpainting, Init Audio together with `@audio` references, GGUF models. When a generation contains anything else Tela cannot reproduce (Init Image Creativity above 0, a
-refiner, Extend Video, Video Context Length, prompt regions, a variation seed, the KJNodes empty image, a FastH3 Omni checkpoint), it runs on
+refiner, Extend Video, Video Context Length, prompt regions, a variation seed, the KJNodes empty image, a FastH3 Omni checkpoint, a reference video), it runs on
 ComfyUI as if the switch were off, and the reason is written to the log and to the image metadata
 (`minimax_h3_engine`). After a Tela render the same key lists the engine, model, schedule and LoRAs used.
 
