@@ -41,8 +41,8 @@ public partial class MiniMaxH3ReferencesExtension
         // Directly below the other MiniMax H3 engine options at the bottom of Core Parameters (Low VRAM 20, Video Decoder 20.2).
         TelaEnabled = T2IParamTypes.Register<bool>(new("MiniMax H3 Use Tela Engine",
             "Render this MiniMax H3 generation on the Tela C++/CUDA engine instead of ComfyUI's PyTorch path. ComfyUI then loads no MiniMax H3 model: Tela keeps its own server warm on the GPU, so the next generation with the same model, LoRAs and schedule starts at once.\n"
-            + "Works with text to video, Image To Video (the init image is the first frame, an end image the last frame), MiniMax H3 References (images, one video and audio files), Init Audio lip sync, Audio Only and MiniMax H3 Image. The mouth pass, frame interpolation and saving run on Tela's frames as usual.\n"
-            + "Needs the Qwen3-VL INT8 ConvRot text encoder (qwen3vl_32b_minimax_h3_int8_convrot) from the MiniMax H3 bundle of the model downloader; the video VAE is the INT8 ConvRot one the ComfyUI path uses (the FP16 video VAE is optional). Tela installs itself on first use (about 600 MB, once).\n"
+            + "Works with text to video, Image To Video (the init image is the first frame, an end image the last frame), MiniMax H3 References (images, videos and audio files), Init Audio lip sync, Audio Only, MiniMax H3 Image and FastH3 Omni. The mouth pass, frame interpolation and saving run on Tela's frames as usual.\n"
+            + "Needs the Qwen3-VL INT8 ConvRot text encoder (qwen3vl_32b_minimax_h3_int8_convrot) from the MiniMax H3 bundle of the model downloader; the video VAE is the INT8 ConvRot one the ComfyUI path uses (the FP16 video VAE is optional). Tela installs itself on first use (about 500 to 630 MB, once), in the build that matches your NVIDIA driver (CUDA 13 or CUDA 12.8); it brings its own CUDA files, so the CUDA version installed on the PC does not matter.\n"
             + "Off (default) keeps the normal ComfyUI path.",
             "false", IgnoreIf: "false", FeatureFlag: TelaFeatureId, Group: T2IParamTypes.GroupCore, OrderPriority: 20.3, ChangeWeight: 2));
         TelaSpark = T2IParamTypes.Register<bool>(new("MiniMax H3 Tela Spark",
@@ -123,12 +123,13 @@ public partial class MiniMaxH3ReferencesExtension
     private sealed class TelaPlan
     {
         public string Sampler;
-        public JToken Seed, Prompt, Width, Height, Frames, RefVideoFps;
+        public JToken Seed, Prompt, Width, Height, Frames;
         public int Steps;
         public double Cfg, ShiftVideo = 12, ShiftAudio = 3;
         public string SamplerName, Scheduler, Checkpoint, NegativePrompt = "";
         public bool Image;
-        public JArray FirstFrame, LastFrame, ForcedAudio, RefVideoFrames, RefVideoAudio;
+        public JArray FirstFrame, LastFrame, ForcedAudio;
+        public List<(JArray Frames, JToken Fps, JArray Audio)> RefVideos = [];
         public string RefImageSize = "match";
         public List<JArray> RefImages = [], RefAudios = [];
         public List<(string Name, double Strength)> Loras = [];
@@ -138,6 +139,9 @@ public partial class MiniMaxH3ReferencesExtension
     }
 
     private static readonly HashSet<string> TelaSamplerClasses = ["SwarmKSampler", "KSamplerAdvanced", "KSampler", "SamplerCustomAdvanced", "SamplerCustom"];
+
+    /// <summary>SECoursesTelaH3's sampler choices (Tela 0.5.21), named as in ComfyUI.</summary>
+    private static readonly HashSet<string> TelaSamplers = ["euler", "lcm", "res_multistep", "res_2s", "euler_ancestral", "er_sde", "dpmpp_2m", "dpmpp_2m_sde", "dpmpp_3m_sde"];
 
     private static JArray TelaLink(JToken token)
     {
@@ -341,11 +345,6 @@ public partial class MiniMaxH3ReferencesExtension
         {
             throw new SwarmUserErrorException($"MiniMax H3 Use Tela Engine finds MiniMax H3 checkpoints by 'h3' in the file name, and '{plan.Checkpoint}' has none. Rename the file (keep it in diffusion_models) or turn the parameter off.");
         }
-        // Tela 0.4.2 refuses the FastH3 Omni checkpoint at load: its final_layer.audio_out head is [1024, 5376], H3's is [32, 5376].
-        if (Regex.IsMatch(plan.Checkpoint, "fasth3", RegexOptions.IgnoreCase))
-        {
-            throw new TelaNativeKept($"the FastH3 Omni checkpoint {plan.Checkpoint} (its audio head differs from MiniMax H3's, so Tela cannot load it)");
-        }
         plan.Loras.Reverse(); // loader first, as ComfyUI applied them
 
         // Positive conditioning: init audio, first/last frame, then the prompt with its references.
@@ -532,7 +531,8 @@ public partial class MiniMaxH3ReferencesExtension
     }
 
     /// <summary>The reference inputs of MiniMaxH3ReferenceToVideo or SwarmUI's MiniMax H3 reference collectors, in label order:
-    /// images are &lt;Picture 1..N&gt;, the one video is &lt;Video 1&gt; (its soundtrack &lt;Audio 1&gt;), then the audio files.</summary>
+    /// images are &lt;Picture 1..N&gt;, videos &lt;Video 1..K&gt; (their soundtracks &lt;Audio 1..&gt;, silent videos skipped), then the
+    /// audio files.</summary>
     private static void TelaReadReferences(WorkflowGenerator g, TelaPlan plan, JObject inputs)
     {
         static int Index(string name) => int.TryParse(name.AfterLast('_'), NumberStyles.Integer, CultureInfo.InvariantCulture, out int index) ? index : 0;
@@ -542,23 +542,19 @@ public partial class MiniMaxH3ReferencesExtension
         {
             plan.RefImageSize = $"{inputs["ref_image_size"]}";
         }
-        List<JProperty> videos = Group("ref_videos.");
-        if (videos.Count > 1)
-        {
-            throw new SwarmUserErrorException("MiniMax H3 Use Tela Engine takes one reference video (<Video 1>). Remove the extra reference videos or turn the parameter off.");
-        }
         plan.RefImages.AddRange(Group("ref_images.").Select(p => TelaLink(p.Value)));
-        if (videos.Count == 1)
+        foreach (JProperty video in Group("ref_videos."))
         {
-            plan.RefVideoFrames = TelaLink(videos[0].Value);
-            (_, JObject source, string sourceClass, _) = TelaNode(g, plan.RefVideoFrames);
-            plan.RefVideoFps = sourceClass switch
+            JArray frames = TelaLink(video.Value);
+            (_, JObject source, string sourceClass, _) = TelaNode(g, frames);
+            JToken fps = sourceClass switch
             {
                 "SwarmVideoResampleFPS" => source["inputs"]["fps_out"],
                 "SECoursesLoadVideoB64AtSize" => source["inputs"]["fps"],
                 _ => 24.0
             };
-            plan.RefVideoAudio = Group("ref_video_audios.").Select(p => TelaLink(p.Value)).FirstOrDefault();
+            // ref_video_audio_N is the soundtrack of ref_video_N
+            plan.RefVideos.Add((frames, fps, TelaLink(inputs[$"ref_video_audios.ref_video_audio_{video.Name.AfterLast('_')}"])));
         }
     }
 
@@ -651,11 +647,12 @@ public partial class MiniMaxH3ReferencesExtension
         int lastId = g.LastID;
         WGNodeData media = g.CurrentMedia;
         bool spark = g.UserInput.Get(TelaSpark, true);
-        string sampler = plan.SamplerName switch
+        // Tela 0.5's samplers by their ComfyUI names; a GPU-seeded variant renders as its sampler
+        string sampler = plan.SamplerName.EndsWith("_gpu", StringComparison.Ordinal) ? plan.SamplerName[..^4] : plan.SamplerName;
+        if (!TelaSamplers.Contains(sampler))
         {
-            "euler" or "lcm" => plan.SamplerName,
-            _ => "euler"
-        };
+            sampler = "euler";
+        }
         if (sampler != plan.SamplerName)
         {
             plan.Notes.Add($"sampler {plan.SamplerName} rendered as Tela euler");
@@ -676,7 +673,7 @@ public partial class MiniMaxH3ReferencesExtension
         string shift = $"{plan.ShiftVideo.ToString("0.###", CultureInfo.InvariantCulture)}/{plan.ShiftAudio.ToString("0.###", CultureInfo.InvariantCulture)}";
         string loraLines = string.Join("\n", plan.Loras.Where(l => l.Strength != 0)
             .Select(l => $"{l.Name.Replace('\\', '/').AfterLast('/')}:{l.Strength.ToString("0.####", CultureInfo.InvariantCulture)}"));
-        // References in the native label order: <Picture 1..N>, <Video 1> (its soundtrack is <Audio 1>), then the audio files.
+        // References in the native label order: <Picture 1..N>, <Video 1..K> (their soundtracks first among <Audio j>), then the audio files.
         string references = null;
         void AddReference(string kind, JArray value, string size)
         {
@@ -693,18 +690,19 @@ public partial class MiniMaxH3ReferencesExtension
             AddReference("image", plan.RefImages[i], sizes?[i]);
         }
         JArray guideVideo = null;
-        if (plan.RefVideoFrames is not null)
+        foreach ((JArray frames, JToken fps, JArray soundtrack) in plan.RefVideos)
         {
-            // the reference video's prepared frames (trimmed, resampled, sized like the native path) and soundtrack as a VIDEO
-            JObject videoInputs = new() { ["images"] = plan.RefVideoFrames, ["fps"] = plan.RefVideoFps ?? 24.0 };
-            if (plan.RefVideoAudio is not null)
+            // each reference video's prepared frames (trimmed, resampled, sized like the native path) and soundtrack as a VIDEO
+            JObject videoInputs = new() { ["images"] = frames, ["fps"] = fps ?? 24.0 };
+            if (soundtrack is not null)
             {
-                videoInputs["audio"] = plan.RefVideoAudio;
+                videoInputs["audio"] = soundtrack;
             }
             JArray video = WorkflowGenerator.NodePath(g.CreateNode("CreateVideo", videoInputs), 0);
-            if (plan.ForcedAudio is not null)
+            if (plan.ForcedAudio is not null && plan.RefVideos.Count == 1)
             {
-                // as SECoursesTelaH3's guide video, the locked soundtrack is named to Tela explicitly instead of the video's own
+                // as SECoursesTelaH3's guide video, the locked soundtrack is named to Tela explicitly instead of the video's own;
+                // with several videos SECoursesTelaH3 gives it to Tela as one more audio file
                 guideVideo = video;
             }
             else
@@ -876,7 +874,7 @@ public partial class MiniMaxH3ReferencesExtension
         string summary = $"Tela {(spark ? "Spark" : "dense")} | {plan.Checkpoint.Replace('\\', '/').AfterLast('/')} | {(plan.Image ? "image" : "video")} "
             + $"| {sampler}, {(knots.Length > 0 ? $"{plan.Steps} steps {plan.Scheduler} ({knots})" : "Tela schedule")}, shift {shift}, CFG {cfg.ToString("0.##", CultureInfo.InvariantCulture)} "
             + $"| LoRAs: {(loraLines.Length > 0 ? loraLines.Replace("\n", ", ") : "none")} "
-            + $"| {(plan.FirstFrame is not null ? "first frame, " : "")}{(plan.LastFrame is not null ? "last frame, " : "")}{plan.RefImages.Count} image ref(s){(sizes is not null ? $" ({string.Join(", ", sizes)})" : "")}, {(plan.RefVideoFrames is not null ? 1 : 0)} video ref, {plan.RefAudios.Count} audio ref(s), audio {(plan.ForcedAudio is not null ? "forced" : "generated")}"
+            + $"| {(plan.FirstFrame is not null ? "first frame, " : "")}{(plan.LastFrame is not null ? "last frame, " : "")}{plan.RefImages.Count} image ref(s){(sizes is not null ? $" ({string.Join(", ", sizes)})" : "")}, {plan.RefVideos.Count} video ref(s), {plan.RefAudios.Count} audio ref(s), audio {(plan.ForcedAudio is not null ? "forced" : "generated")}"
             + (plan.Notes.Count > 0 ? $" | notes: {string.Join("; ", plan.Notes)}" : "");
         Logs.Info($"MiniMax H3 Use Tela Engine: native sampler {plan.Sampler} replaced by SECoursesTelaH3 node {tela}; {removed} native node(s) removed{(loadersLeft.Count > 0 ? $"; loaders still used by other parts of the workflow: {string.Join(", ", loadersLeft)}" : "")}. {summary}");
         return summary;
