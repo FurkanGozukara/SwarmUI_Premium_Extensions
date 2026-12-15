@@ -7,13 +7,14 @@ Furkan Gozukara's SwarmUI integration for the official ComfyUI MiniMax H3
 
 The Tela engine is now 0.5.21 (updated SECoursesAudioTools nodes). With **MiniMax H3 Use Tela Engine** on:
 
-- **FastH3 Omni** checkpoints render on Tela too (until now they ran on ComfyUI).
 - **Several reference videos** (`<Video 1>`, `<Video 2>`, ...), each with its own soundtrack, as on the ComfyUI path.
 - **Samplers:** res_multistep (SwarmUI's MiniMax H3 default), res_2s, euler_ancestral, er_sde, dpmpp_2m, dpmpp_2m_sde and
   dpmpp_3m_sde now run as themselves on Tela (their `_gpu` variants as the plain sampler); until now every sampler but
   Euler and LCM ran as Euler.
 - Tela installs in the build that matches the NVIDIA driver: CUDA 13 (driver R580 or newer) or CUDA 12.8. It brings its
   own CUDA files, so the CUDA toolkit installed on the PC does not matter.
+- FastH3 Omni checkpoints still run on ComfyUI: Tela 0.5.21 loads them, but in blind A/B tests it rendered them below
+  ComfyUI's quality (teeth, lip motion, texture), while MiniMax H3 itself stayed close.
 
 ## Dialogue helper (1.28.0)
 
@@ -120,7 +121,7 @@ budget and decoder.
 Not available on Tela, with a message asking to turn one of them off: Genjutsu, RefMods and the RefMod Builder, Long Lip
 Sync (with Init Audio Match Duration Tela renders the whole audio in one generation and windows it by itself when the GPU
 needs it), Video Face Inpainting, Init Audio together with `@audio` references, GGUF models. When a generation contains anything else Tela cannot reproduce (Init Image Creativity above 0, a
-refiner, Extend Video, Video Context Length, prompt regions, a variation seed, the KJNodes empty image), it runs on
+refiner, Extend Video, Video Context Length, prompt regions, a variation seed, the KJNodes empty image, a FastH3 Omni checkpoint), it runs on
 ComfyUI as if the switch were off, and the reason is written to the log and to the image metadata
 (`minimax_h3_engine`). After a Tela render the same key lists the engine, model, schedule and LoRAs used.
 

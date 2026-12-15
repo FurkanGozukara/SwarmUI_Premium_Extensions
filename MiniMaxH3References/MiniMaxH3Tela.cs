@@ -41,7 +41,7 @@ public partial class MiniMaxH3ReferencesExtension
         // Directly below the other MiniMax H3 engine options at the bottom of Core Parameters (Low VRAM 20, Video Decoder 20.2).
         TelaEnabled = T2IParamTypes.Register<bool>(new("MiniMax H3 Use Tela Engine",
             "Render this MiniMax H3 generation on the Tela C++/CUDA engine instead of ComfyUI's PyTorch path. ComfyUI then loads no MiniMax H3 model: Tela keeps its own server warm on the GPU, so the next generation with the same model, LoRAs and schedule starts at once.\n"
-            + "Works with text to video, Image To Video (the init image is the first frame, an end image the last frame), MiniMax H3 References (images, videos and audio files), Init Audio lip sync, Audio Only, MiniMax H3 Image and FastH3 Omni. The mouth pass, frame interpolation and saving run on Tela's frames as usual.\n"
+            + "Works with text to video, Image To Video (the init image is the first frame, an end image the last frame), MiniMax H3 References (images, videos and audio files), Init Audio lip sync, Audio Only and MiniMax H3 Image. FastH3 Omni checkpoints stay on ComfyUI. The mouth pass, frame interpolation and saving run on Tela's frames as usual.\n"
             + "Needs the Qwen3-VL INT8 ConvRot text encoder (qwen3vl_32b_minimax_h3_int8_convrot) from the MiniMax H3 bundle of the model downloader; the video VAE is the INT8 ConvRot one the ComfyUI path uses (the FP16 video VAE is optional). Tela installs itself on first use (about 500 to 630 MB, once), in the build that matches your NVIDIA driver (CUDA 13 or CUDA 12.8); it brings its own CUDA files, so the CUDA version installed on the PC does not matter.\n"
             + "Off (default) keeps the normal ComfyUI path.",
             "false", IgnoreIf: "false", FeatureFlag: TelaFeatureId, Group: T2IParamTypes.GroupCore, OrderPriority: 20.3, ChangeWeight: 2));
@@ -344,6 +344,12 @@ public partial class MiniMaxH3ReferencesExtension
         if (!Regex.IsMatch(plan.Checkpoint, "h3", RegexOptions.IgnoreCase))
         {
             throw new SwarmUserErrorException($"MiniMax H3 Use Tela Engine finds MiniMax H3 checkpoints by 'h3' in the file name, and '{plan.Checkpoint}' has none. Rename the file (keep it in diffusion_models) or turn the parameter off.");
+        }
+        // Tela 0.5.21 loads FastH3 Omni, but in blind A/B tests (2026-12-15, two seeds) it rendered it clearly below ComfyUI
+        // (teeth, lip motion, skin texture) while MiniMax H3 itself stayed close; FastH3 keeps ComfyUI's quality.
+        if (Regex.IsMatch(plan.Checkpoint, "fasth3", RegexOptions.IgnoreCase))
+        {
+            throw new TelaNativeKept($"the FastH3 Omni checkpoint {plan.Checkpoint} (Tela renders it below ComfyUI's quality)");
         }
         plan.Loras.Reverse(); // loader first, as ComfyUI applied them
 
