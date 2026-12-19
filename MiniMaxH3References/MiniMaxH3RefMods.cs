@@ -89,6 +89,10 @@ public partial class MiniMaxH3ReferencesExtension
             BuildRefModWorkflow(g);
             return;
         }
+        if (g.Workflow.Properties().Any(p => $"{p.Value["class_type"]}" == "SECoursesTelaH3"))
+        {
+            return;
+        }
         // Walk only positive-conditioning dependencies. Negative encoders keep
         // their ordinary behavior, including zeroing a linked positive tensor.
         HashSet<string> positive = [];
@@ -154,18 +158,24 @@ public partial class MiniMaxH3ReferencesExtension
             {
                 if (inputs[key]?.Type == JTokenType.String)
                 {
-                    string name = $"{inputs[key]}";
-                    if (name.Contains("minimax", StringComparison.OrdinalIgnoreCase) || name.Contains("h3", StringComparison.OrdinalIgnoreCase))
-                    {
-                        name = Regex.Replace(name, "fl2va", "ref2va", RegexOptions.IgnoreCase);
-                        name = Regex.Replace(name, "fl2v_turbo_8step_v1[.]0_768p", "ref2v_turbo_8step_v1.0_768p", RegexOptions.IgnoreCase);
-                        name = Regex.Replace(name, "fl2v_turbo_4step_v1[.]2_768p", "ref2v_turbo_4step_v0.1", RegexOptions.IgnoreCase);
-                        inputs[key] = name;
-                    }
+                    inputs[key] = RewriteForRefMods($"{inputs[key]}");
                 }
             }
         }
         Logs.Info($"MiniMax H3 RefMods attached to {replaced} positive encoder(s).");
+    }
+
+    /// <summary>Matches native RefMod routing: switches FL2VA checkpoints and Turbo LoRAs to their Ref2VA pair.</summary>
+    private static string RewriteForRefMods(string name)
+    {
+        if (string.IsNullOrEmpty(name) || (!name.Contains("minimax", StringComparison.OrdinalIgnoreCase) && !name.Contains("h3", StringComparison.OrdinalIgnoreCase)))
+        {
+            return name;
+        }
+        name = Regex.Replace(name, "fl2va", "ref2va", RegexOptions.IgnoreCase);
+        name = Regex.Replace(name, "fl2v_turbo_8step_v1[.]0_768p", "ref2v_turbo_8step_v1.0_768p", RegexOptions.IgnoreCase);
+        name = Regex.Replace(name, "fl2v_turbo_4step_v1[.]2_768p", "ref2v_turbo_4step_v0.1", RegexOptions.IgnoreCase);
+        return name;
     }
 
     private static void BuildRefModWorkflow(WorkflowGenerator g)

@@ -41,7 +41,7 @@ public partial class MiniMaxH3ReferencesExtension
         // Directly below the other MiniMax H3 engine options at the bottom of Core Parameters (Low VRAM 20, Video Decoder 20.2).
         TelaEnabled = T2IParamTypes.Register<bool>(new("MiniMax H3 Use Tela Engine",
             "Render this MiniMax H3 generation on the Tela C++/CUDA engine instead of ComfyUI's PyTorch path. ComfyUI then loads no MiniMax H3 model: Tela keeps its own server warm on the GPU, so the next generation with the same model, LoRAs and schedule starts at once.\n"
-            + "Works with text to video, Image To Video (the init image is the first frame, an end image the last frame), MiniMax H3 References (images and audio files), Init Audio lip sync, Audio Only and MiniMax H3 Image. Reference videos and FastH3 Omni checkpoints stay on ComfyUI. The mouth pass, frame interpolation and saving run on Tela's frames as usual.\n"
+            + "Works with text to video, Image To Video (the init image is the first frame, an end image the last frame), MiniMax H3 References (images and audio files), MiniMax H3 RefMods, Init Audio lip sync, Audio Only and MiniMax H3 Image. Reference videos and FastH3 Omni checkpoints stay on ComfyUI. The mouth pass, frame interpolation and saving run on Tela's frames as usual.\n"
             + "Needs the Qwen3-VL INT8 ConvRot text encoder (qwen3vl_32b_minimax_h3_int8_convrot) from the MiniMax H3 bundle of the model downloader; the video VAE is the INT8 ConvRot one the ComfyUI path uses (the FP16 video VAE is optional). Tela installs itself on first use (about 500 to 630 MB, once), in the build that matches your NVIDIA driver (CUDA 13 or CUDA 12.8); it brings its own CUDA files, so the CUDA version installed on the PC does not matter.\n"
             + "Off (default) keeps the normal ComfyUI path.",
             "false", IgnoreIf: "false", FeatureFlag: TelaFeatureId, Group: T2IParamTypes.GroupCore, OrderPriority: 20.3, ChangeWeight: 2));
@@ -65,7 +65,7 @@ public partial class MiniMaxH3ReferencesExtension
     /// <summary>Early (-7.95, before the reference workflow): refuse the features Tela cannot render, before any graph is built.</summary>
     private static void CheckTelaRequest(WorkflowGenerator g)
     {
-        if (!g.UserInput.Get(TelaEnabled, false) || !TelaModelSelected(g))
+        if (!g.UserInput.Get(TelaEnabled, false) || !TelaModelSelected(g) || g.UserInput.Get(RefModBuilder, false))
         {
             return;
         }
@@ -77,10 +77,6 @@ public partial class MiniMaxH3ReferencesExtension
         if (g.UserInput.Get(GenjutsuEnabled, false))
         {
             reason = "MiniMax H3 Genjutsu (its SAM 3.1 guide, task LoRAs and masked composite run inside ComfyUI's sampler)";
-        }
-        else if (g.UserInput.Get(RefModBuilder, false) || ActiveRefMods(g).Length > 0)
-        {
-            reason = "MiniMax H3 RefMods (Tela has no RefMod input)";
         }
         else if (g.UserInput.Get(LongLipSync, false))
         {
@@ -130,7 +126,7 @@ public partial class MiniMaxH3ReferencesExtension
         public bool Image;
         public JArray FirstFrame, LastFrame, ForcedAudio;
         public List<(JArray Frames, JToken Fps, JArray Audio)> RefVideos = [];
-        public string RefImageSize = "match";
+        public string RefImageSize = "match", RefMods = "";
         public List<JArray> RefImages = [], RefAudios = [];
         public List<(string Name, double Strength)> Loras = [];
         public List<string> Notes = [];
@@ -212,7 +208,7 @@ public partial class MiniMaxH3ReferencesExtension
 
     private static void ApplyTelaEngine(WorkflowGenerator g)
     {
-        if (!g.UserInput.Get(TelaEnabled, false))
+        if (!g.UserInput.Get(TelaEnabled, false) || g.UserInput.Get(RefModBuilder, false))
         {
             return;
         }
@@ -352,6 +348,15 @@ public partial class MiniMaxH3ReferencesExtension
             throw new TelaNativeKept($"the FastH3 Omni checkpoint {plan.Checkpoint} (Tela renders it below ComfyUI's quality)");
         }
         plan.Loras.Reverse(); // loader first, as ComfyUI applied them
+        plan.RefMods = ActiveRefMods(g);
+        if (plan.RefMods.Length > 0)
+        {
+            plan.Checkpoint = RewriteForRefMods(plan.Checkpoint);
+            for (int i = 0; i < plan.Loras.Count; i++)
+            {
+                plan.Loras[i] = (RewriteForRefMods(plan.Loras[i].Name), plan.Loras[i].Strength);
+            }
+        }
 
         // Positive conditioning: init audio, first/last frame, then the prompt with its references.
         JToken cond = s["positive"];
@@ -757,6 +762,10 @@ public partial class MiniMaxH3ReferencesExtension
         {
             inputs["tela_refs"] = WorkflowGenerator.NodePath(references, 0);
         }
+        if (plan.RefMods.Length > 0)
+        {
+            inputs["refmods"] = plan.RefMods;
+        }
         string tela = g.CreateNode("SECoursesTelaH3", inputs);
 
         // Every consumer of the native output now reads Tela's: frames (1), audio (2), and the init audio soundtrack swap.
@@ -862,7 +871,7 @@ public partial class MiniMaxH3ReferencesExtension
         string summary = $"Tela {(spark ? "Spark" : "dense")} | {plan.Checkpoint.Replace('\\', '/').AfterLast('/')} | {(plan.Image ? "image" : "video")} "
             + $"| {sampler}, {(knots.Length > 0 ? $"{plan.Steps} steps {plan.Scheduler} ({knots})" : "Tela schedule")}, shift {shift}, CFG {cfg.ToString("0.##", CultureInfo.InvariantCulture)} "
             + $"| LoRAs: {(loraLines.Length > 0 ? loraLines.Replace("\n", ", ") : "none")} "
-            + $"| {(plan.FirstFrame is not null ? "first frame, " : "")}{(plan.LastFrame is not null ? "last frame, " : "")}{plan.RefImages.Count} image ref(s){(sizes is not null ? $" ({string.Join(", ", sizes)})" : "")}, {plan.RefAudios.Count} audio ref(s), audio {(plan.ForcedAudio is not null ? "forced" : "generated")}"
+            + $"| {(plan.FirstFrame is not null ? "first frame, " : "")}{(plan.LastFrame is not null ? "last frame, " : "")}{plan.RefImages.Count} image ref(s){(sizes is not null ? $" ({string.Join(", ", sizes)})" : "")}, {plan.RefAudios.Count} audio ref(s){(plan.RefMods.Length > 0 ? ", RefMods" : "")}, audio {(plan.ForcedAudio is not null ? "forced" : "generated")}"
             + (plan.Notes.Count > 0 ? $" | notes: {string.Join("; ", plan.Notes)}" : "");
         Logs.Info($"MiniMax H3 Use Tela Engine: native sampler {plan.Sampler} replaced by SECoursesTelaH3 node {tela}; {removed} native node(s) removed{(loadersLeft.Count > 0 ? $"; loaders still used by other parts of the workflow: {string.Join(", ", loadersLeft)}" : "")}. {summary}");
         return summary;
