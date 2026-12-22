@@ -3,6 +3,35 @@
 Furkan Gozukara's SwarmUI integration for the official ComfyUI MiniMax H3
 `MiniMaxH3ReferenceToVideo` node.
 
+## Long videos with references: `<extend:frames>` (1.30.0)
+
+One generation can now make a reference video of any number of parts. Write the first part, then `<extend:243>` and what
+happens next, as often as needed:
+
+```
+<Subject 1> is the chef in @image1. <Subject 2> is the barista in @image2. The chef stirs a pot, the barista walks in.
+<extend:243>
+<Subject 1> is the chef in @image1. <Subject 2> is the barista in @image2. The barista puts two cups down, the chef smiles.
+```
+
+- **Leave Video Extend Model empty** (its group off). Every part is then rendered by the same Ref2VA model, LoRAs, sampler and
+  references as the first part, so every MiniMax H3 reference preset works as it is. With a Video Extend Model chosen,
+  SwarmUI's own Extend Video runs as before (FL2VA, no references).
+- The number is the part's length on MiniMax H3's 17k+5 grid: 124 = 5 s, 243 = 10 s, 362 = 15 s. Text2Video Frames is
+  the length of the first part.
+- Each part continues from the last 22 frames of the part before and their sound (`MiniMaxH3AddGuide`). These repeated
+  frames are cut from the picture and the sound, so 243 + 243 + 243 frames give 685 frames (28.5 s) with equally long sound.
+  Video Extend Frame Overlap can be 5, 22, 39 or 56; any other value means 22.
+- `@image1`, `@video1` and `@audio1` work in every part. An `<extend:>` without text repeats the prompt before it.
+- MiniMax H3 often renders the first new frame of a continued part brighter than its neighbours (a one-frame flash,
+  strongest at small sizes). ComfyUI's `ColorTransfer` gives that one frame the average colours of the frames around it.
+- The first part is also saved as its own video, like SwarmUI's Extend Video does. Output Intermediate Images saves every part.
+- Runs on ComfyUI, also with MiniMax H3 Use Tela Engine on (Tela renders one part per generation).
+- Not together with Image To Video, Init Audio, Genjutsu, Video Face Inpainting, MiniMax H3 Upscale, Fast Motion Fix and Save
+  Before After Compare; the message names the one to turn off. A finished video in Init Image cannot be continued with
+  references.
+- Before 1.30.0 the first part's prompt also contained the text of all `<extend:>` parts.
+
 ## Tela 0.5.21 (1.29.0, 1.29.1)
 
 The Tela engine is now 0.5.21 (updated SECoursesAudioTools nodes). With **MiniMax H3 Use Tela Engine** on:

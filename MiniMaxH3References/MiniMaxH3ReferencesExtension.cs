@@ -102,7 +102,7 @@ public partial class MiniMaxH3ReferencesExtension : Extension
         ExtensionAuthor = "Furkan Gozukara";
         Description = "Adds a prompt media uploader for every model (image / video / audio attachment cards with a waveform audio player, video previews, an exact-window trim uploader, trimming of attached cards in place, drag-to-reorder, paste and drop, the inputs browser, and LTX 2.5 Audio To Video source-audio hints), the complete MiniMax H3 reference workflow, a unified prompt uploader for up to nine images, three videos, and three audio files (with colored @image1 / @video1 / @audio1 prompt tokens and autocomplete), a single-reference trim uploader with an exact start/end window, explicit video/audio sampling shift overrides, audio-only generation on a 32x32 video canvas, native SOL attention, FirstBlockCache and audio-driven latent continuation, an exact-math low VRAM mode, and an optional Video Face Inpainting pass (YOLO face tracking of one or several ranked faces, H3 img2img face regeneration with locked audio, geometry-locked and hallucination-guarded stitching), each with a one-click parameter, MiniMax H3 Genjutsu (replace the person in a video with the character of an image: SAM 3.1 inverted motion guide, automatic Genjutsu prompt with a local Qwen3-VL describer, the clip's own length, aspect and soundtrack), plus an Init Audio group: an optional soundtrack the generated video follows exactly (lipsync, timing) for text-only, reference, and image-to-video MiniMax H3 generation, and a live token meter beside the prompt (estimated packed-sequence tokens vs the model's documented budget, updated as resolution, duration, references, init image / audio change), plus an optional Tela engine switch that renders MiniMax H3 and MiniMax H3 Image generations on the Tela C++/CUDA engine (dense or Spark sparse attention) from the same prompt, references, init image, init audio, schedule and LoRAs, plus a MiniMax H3 Director group: an optional latent upscale pass (the stage-1 audio locked, a short re-render at the new size), a Fast Motion Fix that re-renders smeared fast action, and finishing options (RTX upscale, anime cadence, smooth FPS, saved first/last frames and prompt, a before/after compare video), plus a Dialogue button beside the prompt that writes one or two spoken lines as a complete MiniMax H3 prompt (the same text as the ComfyUI Dialogue Line Builder node) and sets the suggested length.";
         License = "MIT";
-        Version = "1.29.2";
+        Version = "1.30.0";
         ReadmeURL = "https://github.com/FurkanGozukara/SwarmUI_Premium_Extensions";
     }
 
@@ -216,6 +216,8 @@ public partial class MiniMaxH3ReferencesExtension : Extension
         WorkflowGenerator.AddStep(ApplyVideoDecoder, 203);
         // MiniMax H3 Director: wraps the core video decode (1) and Image To Video (11) steps, adds its check (-7.94) and finishing (60)
         RegisterDirectorSteps();
+        // <extend:frames> parts of a reference generation: wraps the core Extend Video step (12), adds its check (-7.93)
+        RegisterExtendSteps();
         Logs.Info("MiniMax H3 complete image, video, and audio reference support initialized.");
     }
 
@@ -365,7 +367,7 @@ public partial class MiniMaxH3ReferencesExtension : Extension
             Description: "Add every image, video, and audio reference directly beside the main prompt. Video soundtracks are paired automatically. Type '@' in the prompt to reference attachments, eg '@image1' or '@video2' (legacy '<Picture 1>' labels still work).");
         Enabled = T2IParamTypes.Register<bool>(new(
             "MiniMax H3 References",
-            "Enable the complete MiniMax H3 reference workflow. Select any MiniMax H3 model and supply at least one image, video, or audio reference.",
+            "Enable the complete MiniMax H3 reference workflow. Select any MiniMax H3 model and supply at least one image, video, or audio reference.\nLonger than 15 seconds: write <extend:243> and the prompt of the next part, as often as you like. Every part uses the same references, continues from the part before and is joined to it (leave Video Extend off).",
             "false", IgnoreIf: "false", FeatureFlag: "comfyui", Group: group, OrderPriority: -10, ChangeWeight: 8));
         ReferenceImageSize = T2IParamTypes.Register<string>(new(
             "MiniMax H3 Reference Image Size",
@@ -1306,8 +1308,10 @@ public partial class MiniMaxH3ReferencesExtension : Extension
             Logs.Info("MiniMax H3 References has no attachments; generating from the prompt alone.");
             return;
         }
-        string prompt = TranslatePromptReferenceTokens(g.UserInput.Get(T2IParamTypes.Prompt, ""),
+        string TranslateTokens(string text) => TranslatePromptReferenceTokens(text,
             images.Count, videos.Count, standaloneAudioCount, videos.Count + (hasLegacyAudio ? 1 : 0), audioOnly);
+        ReferencePromptTranslators.AddOrUpdate(g, TranslateTokens);
+        string prompt = TranslateTokens(FirstPartPrompt(g.UserInput.Get(T2IParamTypes.Prompt, "")));
 
         int frameCount = WorkflowGenerator.MiniMaxH3AlignFrames(g.UserInput.Get(T2IParamTypes.Text2VideoFrames, 124));
         JObject inputs = new()
@@ -1715,10 +1719,12 @@ public partial class MiniMaxH3ReferencesExtension : Extension
 
     private static bool HasAnyReferences(WorkflowGenerator g)
     {
-        if (ActiveRefMods(g).Length > 0)
-        {
-            return true;
-        }
+        return ActiveRefMods(g).Length > 0 || HasAttachedReferences(g);
+    }
+
+    /// <summary>At least one image, video or audio attachment (RefMods not counted).</summary>
+    private static bool HasAttachedReferences(WorkflowGenerator g)
+    {
         if (g.UserInput.Get(T2IParamTypes.PromptImages, new List<Image>()).Count > 0)
         {
             return true;
