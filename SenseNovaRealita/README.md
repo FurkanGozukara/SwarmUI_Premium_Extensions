@@ -42,6 +42,10 @@ gets. **Describe Photo** (on) lets Qwen3.5 9B describe your photo for the script
 and **Transcribe Recording** (on, advanced) lets Whisper write the words of a
 recording into it.
 
+**Check Words** (on): Realita sometimes leaves out a word when it speaks by
+itself. Whisper then listens to every finished part, and a part with missing
+words is made again, up to two times. A recording never needs this.
+
 **Seed**, **Prompt**, **Width**, **Height** and ordinary **LoRAs** from
 SwarmUI's LoRA list apply. Steps, CFG Scale, Video FPS (always 24), frame counts
 and SwarmUI's refiner controls do not. **Steps Per Chunk** (4) and the memory

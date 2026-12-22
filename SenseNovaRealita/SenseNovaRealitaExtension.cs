@@ -45,8 +45,8 @@ public class SenseNovaRealitaExtension : Extension
     public override void PopulateMetadata()
     {
         ExtensionAuthor = "Furkan Gozukara";
-        Description = "SenseNova Realita: one photo plus typed words, words and a voice clip, or a complete recording to a talking video of any length, with a script written for you (Qwen3.5 9B describes the photo, Whisper writes the words of a recording).";
-        Version = "1.0.0";
+        Description = "SenseNova Realita: one photo plus typed words, words and a voice clip, or a complete recording to a talking video of any length, with a script written for you (Qwen3.5 9B describes the photo, Whisper writes the words of a recording and checks the words Realita speaks).";
+        Version = "1.1.0";
         ReadmeURL = "https://github.com/FurkanGozukara/SwarmUI_Premium_Extensions/tree/main/SenseNovaRealita";
     }
 
@@ -74,6 +74,7 @@ public class SenseNovaRealitaExtension : Extension
         Text("SERealitaEncode", "shape", "Video Shape", Shapes[0], "exact: the video has your Width x Height. follow the photo: the same number of pixels in the shape of your photo (between 9:16 and 16:9), so a portrait photo gives a vertical video.", Shapes);
         DescribePhoto = Toggle("SERealitaScript", "describe", "Describe Photo", true, "ON (best): Qwen3.5 9B looks at your photo and writes who it shows, the clothes, the place and the framing into the script. OFF uses a plain template.");
         Toggle("SERealitaScript", "transcribe", "Transcribe Recording", true, "ON (best): Whisper writes the words of a lip-sync recording and their times into the script. OFF: the sound alone drives the mouth.", true);
+        Toggle("SERealitaSampler", "check_words", "Check Words", true, "ON (best): when Realita speaks your prompt, Whisper listens to every finished part, and a part with missing words is made again, up to two times. OFF makes every part once. Not used for a recording: there every word is already in the sound.");
         Integer("SERealitaScript", "gesture_seed", "Gesture Seed", 0, 0, int.MaxValue, "Another number gives another order of gestures.", true);
         Integer("SERealitaSampler", "steps", "Steps Per Chunk", 4, 1, 16, "4 is what Realita was distilled for.", true);
         Text("SERealitaSampler", "history", "History", "auto", "Where the memory of the finished chunks is kept. auto: on the GPU when it fits next to the model, otherwise in system RAM. The video is the same.", ["auto", "GPU", "system RAM"], true);
@@ -85,7 +86,7 @@ public class SenseNovaRealitaExtension : Extension
         PhotoDescriber = Model("SenseNova Realita Photo Describer", "Qwen3.5 9B (loaded as type minimax) under text_encoders: describes your photo while Describe Photo is on.", "qwen3.5_9b_int8_convrot", "Clip", 41);
         VideoVae = Model("SenseNova Realita Video VAE", "MiniMax H3 video VAE.", "MiniMaxH3/minimax_h3_video_vae_int8_convrot", "VAE", 42);
         AudioVae = Model("SenseNova Realita Audio VAE", "MiniMax H3 audio VAE.", "MiniMaxH3/minimax_h3_audio_vae_fp32", "VAE", 43);
-        Whisper = T2IParamTypes.Register<string>(new("SenseNova Realita Whisper Model", "Whisper large-v3 file under models/audio_encoders, for the words of a lip-sync recording. Existing local model file. No automatic download.",
+        Whisper = T2IParamTypes.Register<string>(new("SenseNova Realita Whisper Model", "Whisper large-v3 file under models/audio_encoders, for the words of a lip-sync recording and for Check Words. Existing local model file. No automatic download.",
             WhisperDefault, GetValues: _ => AudioEncoderFiles(WhisperDefault, "whisper"), ValidateValues: false, Group: group, FeatureFlag: Feature, DependNonDefault: Enabled.Type.ID, IsAdvanced: true, OrderPriority: 44));
         AllParams.Add(Whisper.Type);
         T2IParamInput.SpecialParameterHandlers.Add(input =>
@@ -245,7 +246,8 @@ public class SenseNovaRealitaExtension : Extension
 
         JObject scriptInputs = Inputs("SERealitaScript");
         scriptInputs["text"] = text;
-        scriptInputs["whisper_name"] = g.UserInput.Get(Whisper, WhisperDefault).Replace('\\', '/').Replace("/", g.ModelFolderFormat ?? "/");
+        string whisper = g.UserInput.Get(Whisper, WhisperDefault).Replace('\\', '/').Replace("/", g.ModelFolderFormat ?? "/");
+        scriptInputs["whisper_name"] = whisper;
         scriptInputs["picture"] = g.LoadImage(image, imageParam, false).Path;
         if (audio is not null)
         {
@@ -278,6 +280,7 @@ public class SenseNovaRealitaExtension : Extension
         samplerInputs["video_vae"] = g.CreateVAELoader(File(VideoVae));
         samplerInputs["audio_vae"] = g.CreateVAELoader(File(AudioVae));
         samplerInputs["seed"] = g.UserInput.Get(T2IParamTypes.Seed);
+        samplerInputs["whisper_name"] = whisper;
         samplerInputs["filename_prefix"] = "video/Realita/Swarm";
         // The sampler saves the MP4 with its sound itself; its UI output is what Swarm shows and stores in History.
         g.CreateNode("SERealitaSampler", samplerInputs);
