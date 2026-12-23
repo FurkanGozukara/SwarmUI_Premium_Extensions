@@ -102,7 +102,7 @@ public partial class MiniMaxH3ReferencesExtension : Extension
         ExtensionAuthor = "Furkan Gozukara";
         Description = "Adds a prompt media uploader for every model (image / video / audio attachment cards with a waveform audio player, video previews, an exact-window trim uploader, trimming of attached cards in place, drag-to-reorder, paste and drop, the inputs browser, and LTX 2.5 Audio To Video source-audio hints), the complete MiniMax H3 reference workflow, a unified prompt uploader for up to nine images, three videos, and three audio files (with colored @image1 / @video1 / @audio1 prompt tokens and autocomplete), a single-reference trim uploader with an exact start/end window, explicit video/audio sampling shift overrides, audio-only generation on a 32x32 video canvas, native SOL attention, FirstBlockCache and audio-driven latent continuation, an exact-math low VRAM mode, and an optional Video Face Inpainting pass (YOLO face tracking of one or several ranked faces, H3 img2img face regeneration with locked audio, geometry-locked and hallucination-guarded stitching), each with a one-click parameter, MiniMax H3 Genjutsu (replace the person in a video with the character of an image: SAM 3.1 inverted motion guide, automatic Genjutsu prompt with a local Qwen3-VL describer, the clip's own length, aspect and soundtrack), plus an Init Audio group: an optional soundtrack the generated video follows exactly (lipsync, timing) for text-only, reference, and image-to-video MiniMax H3 generation, and a live token meter beside the prompt (estimated packed-sequence tokens vs the model's documented budget, updated as resolution, duration, references, init image / audio change), plus an optional Tela engine switch that renders MiniMax H3 and MiniMax H3 Image generations on the Tela C++/CUDA engine (dense or Spark sparse attention) from the same prompt, references, init image, init audio, schedule and LoRAs, plus a MiniMax H3 Director group: an optional latent upscale pass (the stage-1 audio locked, a short re-render at the new size), a Fast Motion Fix that re-renders smeared fast action, and finishing options (RTX upscale, anime cadence, smooth FPS, saved first/last frames and prompt, a before/after compare video), plus a Dialogue button beside the prompt that writes one or two spoken lines as a complete MiniMax H3 prompt (the same text as the ComfyUI Dialogue Line Builder node) and sets the suggested length.";
         License = "MIT";
-        Version = "1.30.1";
+        Version = "1.30.2";
         ReadmeURL = "https://github.com/FurkanGozukara/SwarmUI_Premium_Extensions";
     }
 
@@ -139,6 +139,8 @@ public partial class MiniMaxH3ReferencesExtension : Extension
         // Shared for every SECourses extension: options under an enable checkbox stay hidden and unsent while it is off
         // (the core's DependNonDefault check never matches a checkbox master).
         ScriptFiles.Add("Assets/secourses_param_dependencies.js");
+        // A selected preset card does not block the box of a media field it leaves empty.
+        ScriptFiles.Add("Assets/secourses_preset_media.js");
         // The shared MiniMax H3 token model (identical to FoleyExtension/web/js/minimax_h3_tokens.js) must load before the UI script.
         // Shared prompt media uploader for every model (toolbar, cards, waveform player, trim popup); the MiniMax H3 script reuses its trim popup, so it loads first.
         ScriptFiles.Add("Assets/secourses_prompt_media.js");
@@ -171,6 +173,8 @@ public partial class MiniMaxH3ReferencesExtension : Extension
         // that switch before the dependent parameters.
         T2IAPI.AlwaysTopKeys.Add(AudioOnly.Type.ID);
         T2IParamTypes.FakeTypeProviders.Add(AudioOnlyParamType);
+        // A selected preset card with an empty Init Image (or other media) field: keep the user's own file instead of failing.
+        T2IParamTypes.FakeTypeProviders.Add(EmptyMediaParamType);
         // MiniMax H3 Use Tela Engine: refuse what Tela cannot render before the reference graph is built
         WorkflowGenerator.AddStep(CheckTelaRequest, -7.95);
         WorkflowGenerator.AddStep(ApplyReferences, -7.9);

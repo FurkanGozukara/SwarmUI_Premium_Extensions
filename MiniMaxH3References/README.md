@@ -3,6 +3,19 @@
 Furkan Gozukara's SwarmUI integration for the official ComfyUI MiniMax H3
 `MiniMaxH3ReferenceToVideo` node.
 
+## Preset cards with an empty Init Image (1.30.2)
+
+Many presets save an empty Init Image. Direct Apply uses it to clear a leftover image from the page. Selecting the preset's card
+instead failed with "Something went wrong while generating images" (server log: `Value cannot be empty. (Parameter 'data')`),
+because SwarmUI applies a selected card on the server, after the values of the page, and read the empty text as a file.
+
+- An empty image, audio or video field of a preset now means "nothing to set": your own Init Image stays, and without one nothing
+  is set. This also covers `<preset:name>` in the prompt, Grid Generator and API requests with `presets`.
+- The box of such a field is no longer dimmed and marked as overridden while the card is selected.
+- Direct Apply still clears a leftover Init Image. A selected card leaves it in place; the presets for references ask you to
+  remove it.
+- Presets that contain a real file, and every request without an empty media field, work exactly as before.
+
 ## Long videos with references: `<extend:frames>` (1.30.0, 1.30.1)
 
 One generation can now make a reference video of any number of parts. Write the first part, then `<extend:243>` and what
