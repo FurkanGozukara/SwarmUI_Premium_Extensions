@@ -3,7 +3,7 @@
 Furkan Gozukara's SwarmUI integration for the official ComfyUI MiniMax H3
 `MiniMaxH3ReferenceToVideo` node.
 
-## Long videos with references: `<extend:frames>` (1.30.0)
+## Long videos with references: `<extend:frames>` (1.30.0, 1.30.1)
 
 One generation can now make a reference video of any number of parts. Write the first part, then `<extend:243>` and what
 happens next, as often as needed:
@@ -25,6 +25,8 @@ happens next, as often as needed:
 - `@image1`, `@video1` and `@audio1` work in every part. An `<extend:>` without text repeats the prompt before it.
 - MiniMax H3 often renders the first new frame of a continued part brighter than its neighbours (a one-frame flash,
   strongest at small sizes). ComfyUI's `ColorTransfer` gives that one frame the average colours of the frames around it.
+- **1.30.1:** the sound of a part fades into the next one over 50 ms of the repeated sound (bundled node
+  `SwarmMiniMaxH3JoinSound`). In 1.30.0 a join in the middle of a loud sound, eg a laugh, clicked.
 - The first part is also saved as its own video, like SwarmUI's Extend Video does. Output Intermediate Images saves every part.
 - Runs on ComfyUI, also with MiniMax H3 Use Tela Engine on (Tela renders one part per generation).
 - Not together with Image To Video, Init Audio, Genjutsu, Video Face Inpainting, MiniMax H3 Upscale, Fast Motion Fix and Save

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using Newtonsoft.Json.Linq;
@@ -25,7 +26,10 @@ public partial class MiniMaxH3ReferencesExtension
     /// <summary>The joining node takes 50 clips: the first part, then two for every part after it.</summary>
     private const int MaxExtendParts = 24;
 
-    private const string ColorTransferFeatureId = "minimax_h3_color_transfer";
+    private const string ColorTransferFeatureId = "minimax_h3_color_transfer", JoinSoundFeatureId = "minimax_h3_join_sound";
+
+    /// <summary>Seconds of the repeated sound in which one part fades into the next: a bare cut clicks when it falls into a loud sound.</summary>
+    private const double ExtendCrossfade = 0.05;
 
     /// <summary>MiniMax H3 renders at 24 FPS and has 40 audio latents per second.</summary>
     private const double ExtendFps = 24.0, AudioLatentsPerSecond = 40.0;
@@ -37,9 +41,20 @@ public partial class MiniMaxH3ReferencesExtension
     /// <summary>Translates the @image1 / @video1 / @audio1 tokens of any part with the attachments of this generation (set by ApplyReferences).</summary>
     private static readonly ConditionalWeakTable<WorkflowGenerator, Func<string, string>> ReferencePromptTranslators = new();
 
+    /// <summary>Bundled node of the sound join. Runs before the backends start (OnPreInit).</summary>
+    private void RegisterExtendNodes()
+    {
+        string nodes = Path.GetFullPath(Path.Combine(FilePath, "ComfyNodes"));
+        if (Directory.Exists(nodes) && !ComfyUISelfStartBackend.CustomNodePaths.Contains(nodes))
+        {
+            ComfyUISelfStartBackend.CustomNodePaths.Add(nodes);
+        }
+        ComfyUIBackendExtension.NodeToFeatureMap["SwarmMiniMaxH3JoinSound"] = JoinSoundFeatureId;
+        ComfyUIBackendExtension.NodeToFeatureMap["ColorTransfer"] = ColorTransferFeatureId;
+    }
+
     private static void RegisterExtendSteps()
     {
-        ComfyUIBackendExtension.NodeToFeatureMap["ColorTransfer"] = ColorTransferFeatureId;
         WorkflowGenerator.AddStep(CheckExtendRequest, -7.93);
         List<WorkflowGenerator.WorkflowGenStep> steps = WorkflowGenerator.Steps;
         bool wrapped = WrapCoreStep(steps, 12, original => g =>
@@ -155,6 +170,13 @@ public partial class MiniMaxH3ReferencesExtension
             string cut = g.CreateNode("TrimAudioDuration", new JObject() { ["audio"] = sound.Path, ["start_index"] = start, ["duration"] = seconds });
             return WorkflowGenerator.NodePath(cut, 0);
         }
+        JArray JoinSound(JArray before, WGNodeData sound, double start, double seconds)
+        {
+            string joined = g.Features.Contains(JoinSoundFeatureId)
+                ? g.CreateNode("SwarmMiniMaxH3JoinSound", new JObject() { ["audio1"] = before, ["audio2"] = CutSound(sound, start - ExtendCrossfade, seconds + ExtendCrossfade), ["crossfade_seconds"] = ExtendCrossfade })
+                : g.CreateNode("AudioConcat", new JObject() { ["audio1"] = before, ["audio2"] = CutSound(sound, start, seconds), ["direction"] = "after" });
+            return WorkflowGenerator.NodePath(joined, 0);
+        }
         JArray CutFrames(WGNodeData video, int startFrame, int frames)
         {
             string cut = g.CreateNode("ImageFromBatch", new JObject() { ["image"] = video.Path, ["batch_index"] = startFrame, ["length"] = frames });
@@ -239,8 +261,7 @@ public partial class MiniMaxH3ReferencesExtension
             joinedFrames[$"images.image{joinedFrames.Count}"] = CutFrames(last, overlap + 1, frames - overlap - 1);
             if (joinedSound is not null && lastSound is not null)
             {
-                string joined = g.CreateNode("AudioConcat", new JObject() { ["audio1"] = joinedSound, ["audio2"] = CutSound(lastSound, soundStart, SoundSeconds(frames) - soundStart), ["direction"] = "after" });
-                joinedSound = WorkflowGenerator.NodePath(joined, 0);
+                joinedSound = JoinSound(joinedSound, lastSound, soundStart, SoundSeconds(frames) - soundStart);
             }
             totalFrames += frames - overlap;
         }
