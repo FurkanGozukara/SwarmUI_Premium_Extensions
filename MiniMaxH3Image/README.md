@@ -5,9 +5,26 @@ the ComfyUI presets. Install with the SwarmUI installer/updater and restart Swar
 required in SwarmUI (2026-11-10 or newer) and the SECoursesAudioTools nodes on its ComfyUI backend. No core source files
 are changed.
 
-Apply one of the two presets, or enable **MiniMax H3 Image Advanced** in the MiniMax H3 Image group. The extension only
+Apply one of the MiniMax H3 Image presets, or enable **MiniMax H3 Image Advanced** in the MiniMax H3 Image group. The extension only
 acts on MiniMax H3 Image models: a switch left on by a preset is removed for every other model, in the browser and on the
 server.
+
+## Tasks
+
+**MiniMax H3 Image Task** chooses what happens; the settings of a task appear when it is selected. The preset "MiniMax H3
+Image - Unified Generate Edit Inpaint Outpaint - 6 Steps - 261226" starts with Create.
+
+- **Create**: text to image, or edit and combine the images attached to the prompt.
+- **Image to image**: remakes the Init Image. **Strength** 0.83 (default) keeps the composition and follows requests such as
+  *make it a snowy winter night*; lower values keep more of the photo. Init Image Creativity is not used.
+- **Inpaint**: changes only the painted area of the Init Image. Click Edit Image, add a mask layer, paint and generate:
+  *remove the car*, *a grey sofa*. **Inpaint Zoom** (advanced, on) renders the area enlarged for sharp detail.
+- **Outpaint**: adds **Left / Top / Right / Bottom** percent of new picture. The prompt may stay empty.
+
+Inpaint and Outpaint return the photo at its own size with its own pixels outside the new area, render at up to 8 MP, and
+need `minimax-h3-image-outpaint.safetensors` in the LoRA folder; the extension loads it by itself. In the prompt `@init`
+is the Init Image, and attached images stay `@image1`, `@image2`, ... as references. The enhancer looks at the photo and
+describes the finished picture. Batch Size, Images, LoRAs, `{a|b}` choices and prompt batches work with every task.
 
 ## Prompt enhancer
 
@@ -67,10 +84,10 @@ generates only the main prompt.
 **MiniMax H3 Use Tela Engine** in Core Parameters (from the MiniMax H3 References extension) also renders MiniMax H3
 Image models: the enhanced prompt, the Auto size and the prompt images go to the Tela C++/CUDA engine, which renders the
 still with its own MiniMax H3 Image schedule while ComfyUI loads no MiniMax H3 model. See that extension's README for
-Spark and the requirements. The KJNodes empty image and img2img (Init Image) keep the ComfyUI path.
+Spark and the requirements. The KJNodes empty image and the Init Image tasks keep the ComfyUI path.
 
 ## Models
 
-Every file is in the downloader's MiniMax-H3 Core Bundle: `minimax_h3_image_pruned_int8_convrot`, the shared
-`qwen3vl_32b_minimax_h3_nvfp4_awq` text encoder, `MiniMaxH3/minimax_h3_image_vae_fp16` and `qwen3.5_9b_int8_convrot`. The
-Low VRAM Bundle has the W4A8 model and enhancer; BF16 is in the catalog for original precision.
+Every file is in the downloader's MiniMax H3 Image Core Bundle: `minimax_h3_image_pruned_int8_convrot`, the shared
+`qwen3vl_32b_minimax_h3_nvfp4_awq` text encoder, `MiniMaxH3/minimax_h3_image_vae_fp16`, `qwen3.5_9b_int8_convrot` and, for
+Inpaint and Outpaint, `minimax-h3-image-outpaint`. The MiniMax-H3 Low VRAM Bundle has the W4A8 model and enhancer; BF16 is in the catalog for original precision.

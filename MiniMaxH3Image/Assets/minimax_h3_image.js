@@ -15,6 +15,20 @@ class MiniMaxH3ImageUI {
         this.prompts = [];
         this.running = false;
         postParamBuildSteps.push(() => this.install());
+        hideParamCallbacks.push(() => this.hideOtherTasks());
+    }
+
+    /** SwarmUI shows the task settings for every task but Create; keep only those of the chosen one. */
+    hideOtherTasks() {
+        let task = document.getElementById('input_minimaxhimagetask')?.value ?? '';
+        let owners = { strength: 'Image to image', inpaintzoom: 'Inpaint', outpaintleft: 'Outpaint', outpainttop: 'Outpaint', outpaintright: 'Outpaint', outpaintbottom: 'Outpaint' };
+        for (let [id, owner] of Object.entries(owners)) {
+            let elem = document.getElementById(`input_minimaxhimage${id}`);
+            let box = elem ? findParentOfClass(elem, 'auto-input') : null;
+            if (box && !task.startsWith(owner)) {
+                box.style.display = 'none';
+            }
+        }
     }
 
     element(tag, className, text) {
