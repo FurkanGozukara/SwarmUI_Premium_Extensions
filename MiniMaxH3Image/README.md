@@ -15,11 +15,14 @@ server.
 Image - Unified Generate Edit Inpaint Outpaint - 6 Steps - 261226" starts with Create.
 
 - **Create**: text to image, or edit and combine the images attached to the prompt.
-- **Image to image**: remakes the Init Image. **Strength** 0.83 (default) keeps the composition and follows requests such as
-  *make it a snowy winter night*; lower values keep more of the photo. Init Image Creativity is not used.
+- **Image to image**: remakes the Init Image. **Strength** 0.83 (default) keeps the composition and the light and changes
+  season, material or style: *make it winter*, *an oil painting*; lower values keep more of the photo. For new light such as
+  day to night, use Create with the photo attached to the prompt. Init Image Creativity is not used.
 - **Inpaint**: changes only the painted area of the Init Image. Click Edit Image, add a mask layer, paint and generate:
   *remove the car*, *a grey sofa*. **Inpaint Zoom** (advanced, on) renders the area enlarged for sharp detail.
 - **Outpaint**: adds **Left / Top / Right / Bottom** percent of new picture. The prompt may stay empty.
+
+With images, the sampler's seed also depends on them, so a result can be edited next with the same seed.
 
 Inpaint and Outpaint return the photo at its own size with its own pixels outside the new area, render at up to 8 MP, and
 need `minimax-h3-image-outpaint.safetensors` in the LoRA folder; the extension loads it by itself. In the prompt `@init`

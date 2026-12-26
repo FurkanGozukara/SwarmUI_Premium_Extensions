@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -58,7 +59,7 @@ public class MiniMaxH3ImageExtension : Extension
         ExtensionAuthor = "Furkan Gozukara";
         Description = "MiniMax H3 Image presets: text to image, edits, image to image, inpaint and outpaint, MiniMax's official prompt enhancer run locally, the enhancer's aspect ratio at your megapixels, @image1-@image16 prompt images and sequential prompt batches, on SwarmUI's native MiniMax H3 Image workflow.";
         License = "MIT";
-        Version = "1.2.0";
+        Version = "1.2.1";
         ReadmeURL = "https://github.com/FurkanGozukara/SwarmUI_Premium_Extensions/tree/main/MiniMaxH3Image";
     }
 
@@ -77,7 +78,7 @@ public class MiniMaxH3ImageExtension : Extension
             "false", IgnoreIf: "false", Group: group, FeatureFlag: Feature, OrderPriority: -20));
         Task = T2IParamTypes.Register<string>(new("MiniMax H3 Image Task", "Create: text to image, or edit and combine the images attached to the prompt. The other tasks work on the Init Image: Image to image remakes it (see Strength), Inpaint changes only the painted area (open the Init Image's editor and paint a mask), Outpaint adds new picture around it (set the borders below). In the prompt @init is the Init Image; attached images stay @image1, @image2, ... and serve as references. The result of Inpaint and Outpaint keeps your photo's own pixels outside the area.",
             Tasks[0], GetValues: _ => Tasks, Group: group, FeatureFlag: Feature, DependNonDefault: Enabled.Type.ID, OrderPriority: -15));
-        Strength = T2IParamTypes.Register<double>(new("MiniMax H3 Image Strength", "Image to image only: how far the result may move away from the Init Image. The model has 6 steps, so the value picks the first step: 0.5 keeps nearly everything, 0.67 keeps the layout, 0.83 keeps the rough composition, 1 follows the prompt freely.",
+        Strength = T2IParamTypes.Register<double>(new("MiniMax H3 Image Strength", "Image to image only: how far the result may move away from the Init Image. The model has 6 steps, so the value picks the first step: 0.5 keeps nearly everything, 0.67 keeps the layout, 0.83 keeps the rough composition, 1 follows the prompt freely. The light of the photo stays; for day to night use Create with the photo as an image.",
             "0.83", Min: 0.17, Max: 1, Step: 0.01, ViewType: ParamViewType.SLIDER, Group: group, FeatureFlag: Feature, DependNonDefault: Task.Type.ID, OrderPriority: -14.9));
         string side = "Outpaint only: new picture added on this side, in percent of the Init Image (50 = half its size).";
         Left = T2IParamTypes.Register<int>(new("MiniMax H3 Image Outpaint Left", side, "0", Min: 0, Max: 200, Step: 5, ViewType: ParamViewType.SLIDER, Group: group, FeatureFlag: Feature, DependNonDefault: Task.Type.ID, OrderPriority: -14.8));
@@ -113,8 +114,9 @@ public class MiniMaxH3ImageExtension : Extension
         WorkflowGenerator.AddStep(ApplyEnhancer, -6.9);
         // Tasks on the Init Image: before the native init image (-9) and text encoder (-8) steps; restored before the save step (10).
         WorkflowGenerator.AddStep(HoldImages, -9.5);
-        // Just after the native sampler (-5) exists: its first step follows the strength.
+        // Just after the native sampler (-5) exists: its first step follows the strength, its noise the pictures.
         WorkflowGenerator.AddStep(ApplyStartStep, -4.99);
+        WorkflowGenerator.AddStep(ApplyNoiseSeed, -4.98);
         // After the VAE decode (1), before segments (5) and the save step (10).
         WorkflowGenerator.AddStep(ApplyFinish, 1.5);
         WorkflowGenerator.AddStep(RestoreImages, 9.9);
@@ -407,6 +409,31 @@ public class MiniMaxH3ImageExtension : Extension
         foreach (JProperty node in g.Workflow.Properties().Where(p => p.Value["inputs"]?["latent_image"] is JArray latent && $"{latent[0]}" == encode))
         {
             node.Value["inputs"]["start_at_step"] = start; // a number, not a link: SwarmUI's cleanup step compares it with the steps
+        }
+    }
+
+    /// <summary>A picture edited with the seed that made it starts from its own noise and comes out burnt (harsh, posterized).
+    /// With pictures the sampler's seed therefore moves by a number taken from them, as in SEH3ImagePromptEnhance: the same seed
+    /// and pictures still repeat. Text to image keeps its seed.</summary>
+    private static void ApplyNoiseSeed(WorkflowGenerator g)
+    {
+        if (!g.UserInput.Get(Enabled, false) || !g.IsMiniMaxH3Image())
+        {
+            return;
+        }
+        List<Image> pictures = [.. g.UserInput.Get(T2IParamTypes.PromptImages, [])];
+        if (Held.TryGetValue(g.UserInput, out HeldImages held))
+        {
+            pictures = [held.Init, .. held.Prompt];
+        }
+        if (pictures.Count == 0)
+        {
+            return;
+        }
+        long offset = 1 + (long)BitConverter.ToUInt32(SHA256.HashData([.. pictures.SelectMany(picture => SHA256.HashData(picture.RawData))]));
+        foreach (JProperty node in g.Workflow.Properties().Where(p => p.Value["inputs"]?["noise_seed"]?.Type == JTokenType.Integer))
+        {
+            node.Value["inputs"]["noise_seed"] = node.Value["inputs"].Value<long>("noise_seed") + offset;
         }
     }
 
